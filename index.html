@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini Zelda – Les Trois Temples</title>
+<style>
+  :root { box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
+  html, body { height:100%; }
+  body { margin:0; background:#111; display:flex; flex-direction:column; align-items:center; justify-content:center; font-family:monospace; color:#eee; }
+  canvas { image-rendering:pixelated; touch-action:manipulation; }
+  html, body { overflow:hidden; }
+  p { margin:0; text-align:center; }
+  .hint { position:fixed; bottom:calc(env(safe-area-inset-bottom,0px) + 4px); font-size:11px; opacity:.55; }
+  #fs { position:fixed; top:calc(env(safe-area-inset-top,0px) + 6px); right:6px; z-index:5; background:rgba(0,0,0,.5); color:#fff; border:1px solid #666; border-radius:8px; font:18px monospace; padding:4px 10px; }
+  #act #heal { width:56px; height:40px; font-size:18px; color:#f66; }
+  #pad { display:none; }
+  #pad button { pointer-events:auto; background:rgba(255,255,255,.18); border:2px solid rgba(255,255,255,.4); color:#fff; border-radius:12px; font:22px monospace; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; margin:0; padding:0; }
+  #dpad { display:grid; grid-template-columns:repeat(3,56px); grid-template-rows:repeat(3,56px); gap:4px; }
+  #dpad .u { grid-area:1/2; } #dpad .l { grid-area:2/1; } #dpad .r { grid-area:2/3; } #dpad .d { grid-area:3/2; }
+  #act { display:flex; flex-direction:column; align-items:center; gap:12px; }
+  #act .a { width:76px; height:76px; border-radius:50%; font-size:30px; }
+  #act #ok { width:56px; height:40px; font-size:16px; }
+  @media (pointer:coarse) {
+    body { touch-action:none; overscroll-behavior:none; }
+    .hint { display:none; }
+    #pad { display:flex; position:fixed; left:0; right:0; bottom:calc(env(safe-area-inset-bottom,0px) + 12px); padding:0 16px; justify-content:space-between; align-items:flex-end; pointer-events:none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c" width="512" height="400"></canvas>
+<button id="fs" title="Plein écran">⛶</button>
+<p class="hint">Flèches / ZQSD : bouger — Espace : épée — Entrée : dialogue / recommencer</p>
+<div id="pad">
+  <div id="dpad">
+    <button class="u" data-k="ArrowUp">▲</button>
+    <button class="l" data-k="ArrowLeft">◀</button>
+    <button class="r" data-k="ArrowRight">▶</button>
+    <button class="d" data-k="ArrowDown">▼</button>
+  </div>
+  <div id="act">
+    <button id="ok">OK</button>
+    <button id="heal" data-k="e">♥</button>
+    <button class="a" data-k=" ">⚔</button>
+  </div>
+</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const T = 32, W = 16, H = 11, HUD = 48;
+const WORLD_W = 3, WORLD_H = 3;
+
+// ---------- Les trois temples ----------
+const DEFS = [
+  { id:'forest', rx:0, ry:0, dx:3,  dy:3, cn:"Cristal de la Forêt", col:'#2e9d3a', floor:'#2f5d34', obs:1, mc:'#6bbf3a',
+    intro:["Temple de la Forêt.", "Les arbres murmurent… un crapaud géant veille."] },
+  { id:'water',  rx:2, ry:0, dx:12, dy:3, cn:"Cristal de l’Eau",   col:'#2f7fd6', floor:'#35557a', obs:3, mc:'#4fc3f7',
+    intro:["Temple de l’Eau.", "Le sol ruisselle. Un poisson géant rôde."] },
+  { id:'fire',   rx:1, ry:2, dx:4,  dy:3, cn:"Cristal du Feu",     col:'#e8481c', floor:'#4a2420', obs:5, mc:'#ff8a3d',
+    intro:["Temple du Feu.", "La lave bouillonne. Un lézard géant attend."] }
+];
+const defById = id => DEFS.find(d => d.id === id);
+
+// ---------- Aléatoire déterministe ----------
+function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+
+// ---------- Génération des salles ----------
+// 0 herbe, 1 arbre, 2 rocher, 3 eau, 4 porte de temple, 5 lave, 6 mur de pierre
+function makeRoom(rx, ry){
+  const r = rng(rx * 97 + ry * 31 + 7);
+  const g = [];
+  for (let y = 0; y < H; y++){
+    g.push([]);
+    for (let x = 0; x < W; x++) g[y].push((x === 0 || y === 0 || x === W-1 || y === H-1) ? 1 : 0);
+  }
+  if (ry > 0)          { g[0][7] = g[0][8] = 0; }
+  if (ry < WORLD_H-1)  { g[H-1][7] = g[H-1][8] = 0; }
+  if (rx > 0)          { g[5][0] = 0; }
+  if (rx < WORLD_W-1)  { g[5][W-1] = 0; }
+  for (let y = 2; y < H-2; y++) for (let x = 2; x < W-2; x++){
+    const nearPath = (x === 7 || x === 8 || y === 5);
+    if (!nearPath && r() < 0.12) g[y][x] = r() < 0.3 ? 3 : 2;
+  }
+  const d = DEFS.find(d => d.rx === rx && d.ry === ry);
+  if (d){
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) g[d.dy+j][d.dx+i] = 0;
+    g[d.dy][d.dx] = 4;
+  }
+  const enemies = [];
+  const isStart = (rx === 1 && ry === 1);
+  const n = isStart ? 0 : 2 + Math.floor(r() * 3);
+  let tries = 0;
+  while (enemies.length < n && tries++ < 200){
+    const x = 2 + Math.floor(r() * (W-4)), y = 2 + Math.floor(r() * (H-4));
+    if (g[y][x] === 0){
+      const strong = r() < 0.3;
+      enemies.push({ x:x*T+4, y:y*T+4, s:24, dir:Math.floor(r()*4), t:0, hp: strong ? 3 : 1, strong, hurt:0, kind: strong ? 'slime' : 'snake' });
+    }
+  }
+  return { g, enemies, items: [] };
+}
+
+function makeTemple(d){
+  const g = [];
+  for (let y = 0; y < H; y++){
+    g.push([]);
+    for (let x = 0; x < W; x++) g[y].push((x === 0 || y === 0 || x === W-1 || y === H-1) ? 6 : 0);
+  }
+  g[H-1][7] = g[H-1][8] = 4;
+  [[5,4],[10,4],[5,7],[10,7]].forEach(([x,y]) => g[y][x] = d.obs);
+  const enemies = [[3,2],[12,2],[12,7]].map(([x,y]) =>
+    ({ x:x*T+4, y:y*T+4, s:24, dir:0, t:0, hp:2, strong:false, hurt:0, col:d.mc, kind:d.id==='fire'?'snake':'slime' }));
+  const bhp = d.id === 'fire' ? 12 : 10;
+  enemies.push({ x:216, y:2*T, s:48, dir:0, t:0, hp:bhp, max:bhp, strong:true, hurt:0, boss:true, col:d.col,
+    kind:{forest:'toad', water:'fish', fire:'lizard'}[d.id], ph:'idle', pt:0, z:0, vx:0, vy:0, tx:0, ty:0, tl:0 });
+  return { g, enemies, items: [] };
+}
+
+// ---------- État du jeu ----------
+let rooms, temples, rx, ry, loc, player, rupees, state, triforce, crystals, talk, keys = {}, jp = {};
+const DIRS = [[0,-1],[1,0],[0,1],[-1,0]];
+
+function say(pages){ talk = { l:pages, i:0 }; state = 'talk'; }
+
+function reset(){
+  rooms = [];
+  for (let y = 0; y < WORLD_H; y++){ rooms.push([]); for (let x = 0; x < WORLD_W; x++) rooms[y].push(makeRoom(x,y)); }
+  temples = {}; DEFS.forEach(d => { temples[d.id] = makeTemple(d); d.seen = false; });
+  rx = 1; ry = 1; loc = null;
+  player = { x: 7.5*T, y: 5*T+4, s: 24, dir: 2, hp: 6, maxHp: 6, atk: 0, inv: 0, kx:0, ky:0, sh:0, shCd:0, healCd:0 };
+  rupees = 0; state = 'play'; triforce = null; crystals = new Set();
+  say([
+    ["Le royaume d’Eldoria est plongé dans l’obscurité.", "Le sorcier Ganox a brisé la Triforce."],
+    ['Trois cristaux sacrés peuvent la rassembler. Va', 'd’abord au nord-ouest : le Temple de la Forêt.'],
+    ['Puis le Temple de l’Eau (nord-est), et enfin', 'celui du Feu (sud). Bonne chance, héros !']
+  ]);
+}
+reset();
+
+const room = () => loc ? temples[loc] : rooms[ry][rx];
+
+// ---------- Collisions ----------
+function solidAt(px, py){
+  const tx = Math.floor(px / T), ty = Math.floor(py / T);
+  if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false;
+  const t = room().g[ty][tx];
+  return t !== 0 && t !== 4;
+}
+function blocked(x, y, s){
+  return solidAt(x, y) || solidAt(x+s-1, y) || solidAt(x, y+s-1) || solidAt(x+s-1, y+s-1);
+}
+function overlap(a, b){
+  return a.x < b.x + b.s && a.x + a.s > b.x && a.y < b.y + b.s && a.y + a.s > b.y;
+}
+function moveEntity(e, dx, dy){
+  if (!blocked(e.x + dx, e.y, e.s)) e.x += dx;
+  if (!blocked(e.x, e.y + dy, e.s)) e.y += dy;
+}
+
+function swordBox(){
+  const p = player, [dx, dy] = DIRS[p.dir];
+  const fire = crystals.has('fire'), len = fire ? 46 : 28, wid = fire ? 14 : 10;
+  if (dx !== 0) return { x: dx > 0 ? p.x + p.s : p.x - len, y: p.y + p.s/2 - wid/2, w: len, h: wid };
+  return { x: p.x + p.s/2 - wid/2, y: dy > 0 ? p.y + p.s : p.y - len, w: wid, h: len };
+}
+
+// ---------- Pouvoirs, boss, ennemis ----------
+const POWERS = {
+  forest: ['Pouvoir : Guérison ! Touche E (ou ♥) pour', 'restaurer tous tes cœurs (recharge 30 s).'],
+  water:  ['Pouvoir : Bouclier d’eau !', 'Il encaisse 10 coups, puis se recharge.'],
+  fire:   ['Pouvoir : Aura de feu !', 'Ton épée est plus longue et brûle (x2).']
+};
+
+function hurtPlayer(fx, fy){
+  const p = player; if (p.inv > 0) return;
+  const ddx = p.x + p.s/2 - fx, ddy = p.y + p.s/2 - fy, d = Math.hypot(ddx, ddy) || 1;
+  p.kx = ddx/d*6; p.ky = ddy/d*6;
+  if (crystals.has('water') && p.sh > 0){ p.sh--; p.inv = 30; if (p.sh === 0) p.shCd = 600; return; }
+  p.hp--; p.inv = 60;
+  if (p.hp <= 0) state = 'over';
+}
+
+function bossAI(b, R){
+  const p = player, k = b.kind;
+  const cx = b.x + b.s/2, cy = b.y + b.s/2, px = p.x + p.s/2, py = p.y + p.s/2;
+  const dist = Math.hypot(px - cx, py - cy) || 1;
+  b.pt++; b.tl = 0;
+  const next = ph => { b.ph = ph; b.pt = 0; };
+  const shoot = (a, sp, col, r, life) => (R.shots = R.shots || []).push({ x:cx, y:cy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, r, col, life });
+  const jump = n => {
+    if (b.pt === 1){ b.vx = Math.max(-3.2, Math.min(3.2, (px-cx)/n)); b.vy = Math.max(-3.2, Math.min(3.2, (py-cy)/n)); }
+    moveEntity(b, b.vx, b.vy);
+    b.z = Math.sin(Math.PI * b.pt / n) * (k === 'fish' ? 46 : 40);
+    if (b.pt >= n){ b.z = 0; return true; }
+    return false;
+  };
+  const land = () => { if (Math.hypot(p.x+p.s/2 - (b.x+b.s/2), p.y+p.s/2 - (b.y+b.s/2)) < 58) hurtPlayer(b.x+b.s/2, b.y+b.s/2); };
+  if (b.ph === 'idle'){
+    if (b.pt > (k === 'lizard' ? 45 : 35)){
+      const r = Math.random();
+      next(k === 'toad' ? (r < 0.45 ? 'tongue' : 'jump') : k === 'fish' ? 'jump' : (r < 0.4 ? 'spit' : 'charge'));
+      b.tx = (px-cx)/dist; b.ty = (py-cy)/dist;
+    }
+  } else if (b.ph === 'tongue'){
+    if (b.pt > 18){
+      const L = Math.min(130, (b.pt-18)*10); b.tl = L;
+      for (let i = 1; i <= 10; i++) if (Math.hypot(px - (cx + b.tx*L*i/10), py - (cy + b.ty*L*i/10)) < 16){ hurtPlayer(cx, cy); break; }
+    }
+    if (b.pt > 40) next('idle');
+  } else if (b.ph === 'jump'){
+    if (jump(k === 'fish' ? 50 : 42)){
+      land();
+      if (k === 'fish') for (let i = 0; i < 8; i++) shoot(i*Math.PI/4, 2.2, '#7fd0ff', 6, 55);
+      next('idle');
+    }
+  } else if (b.ph === 'spit'){
+    if (b.pt === 20){ const a = Math.atan2(py-cy, px-cx); [-0.3, 0, 0.3].forEach(o => shoot(a+o, 3, '#ff7a1a', 7, 90)); }
+    if (b.pt > 40) next('idle');
+  } else if (b.ph === 'charge'){
+    moveEntity(b, b.tx*3.6, b.ty*3.6);
+    if (b.pt > 55) next('leap');
+  } else if (b.ph === 'leap'){
+    if (jump(40)){ land(); next('idle'); }
+  }
+}
+
+function drawEnemy(e){
+  if (e.boss) return drawBoss(e);
+  const x = e.x, y = e.y + HUD, hu = e.hurt % 4 > 1, t = Date.now()/150;
+  const el = (a, b, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(a, b, rx, ry, 0, 0, 7); ctx.fill(); };
+  if (e.kind === 'slime'){
+    const sq = Math.sin(t + e.x) * 2, c = hu ? '#fff' : (e.col || '#3b6fe0');
+    el(x+12, y+16, 12+sq, 9-sq, c); el(x+12, y+12, 9, 8-sq/2, c);
+    el(x+8, y+10, 3, 2, 'rgba(255,255,255,.6)');
+    ctx.fillStyle = '#fff'; ctx.fillRect(x+6, y+12, 4, 4); ctx.fillRect(x+14, y+12, 4, 4);
+    ctx.fillStyle = '#000'; ctx.fillRect(x+8, y+13, 2, 2); ctx.fillRect(x+16, y+13, 2, 2);
+  } else {
+    const c = hu ? '#fff' : (e.col || '#d63b3b');
+    for (let i = 0; i < 5; i++) el(x+3+i*4.5, y+16+Math.sin(t+i)*4, 4.5, 4.5, c);
+    el(x+22, y+13+Math.sin(t+5)*4, 5.5, 5, c);
+    ctx.fillStyle = '#ff0'; ctx.fillRect(x+22, y+10+Math.sin(t+5)*4, 3, 3);
+    ctx.fillStyle = '#000'; ctx.fillRect(x+23, y+11+Math.sin(t+5)*4, 1, 2);
+  }
+}
+
+function drawBoss(e){
+  const z = e.z || 0, cx = e.x + e.s/2, cy = e.y + HUD + e.s/2, y = cy - z, hu = e.hurt % 4 > 1;
+  const C = c => hu ? '#fff' : c;
+  const el = (a, b, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(a, b, rx, ry, 0, 0, 7); ctx.fill(); };
+  const tri = (a, b, c2, d, e2, f, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c2, d); ctx.lineTo(e2, f); ctx.fill(); };
+  el(cx, cy+18, 26 - z/4, 8, 'rgba(0,0,0,.35)');
+  if (e.kind === 'toad'){
+    if (e.tl > 0){
+      const ex = cx + e.tx*e.tl, ey = y + 4 + e.ty*e.tl;
+      ctx.strokeStyle = '#ff6fa0'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(cx, y+4); ctx.lineTo(ex, ey); ctx.stroke();
+      el(ex, ey, 8, 8, '#ff6fa0');
+    }
+    el(cx, y, 26, 20, C('#4f8f2f')); el(cx, y+7, 16, 11, C('#b7d86a'));
+    el(cx-14, y-16, 8, 8, C('#4f8f2f')); el(cx+14, y-16, 8, 8, C('#4f8f2f'));
+    el(cx-14, y-16, 4, 4, '#fff'); el(cx+14, y-16, 4, 4, '#fff'); el(cx-14, y-15, 2, 2, '#000'); el(cx+14, y-15, 2, 2, '#000');
+    ctx.strokeStyle = '#2a4f18'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx-12, y+2); ctx.lineTo(cx+12, y+2); ctx.stroke();
+  } else if (e.kind === 'fish'){
+    el(cx, y, 26, 18, C('#3aa0e8')); tri(cx-22, y, cx-40, y-14, cx-40, y+14, C('#2478b8'));
+    el(cx+2, y-18, 9, 5, C('#2478b8')); el(cx+14, y-5, 5, 5, '#fff'); el(cx+15, y-5, 2, 2, '#000'); el(cx+22, y+6, 5, 3, '#124');
+  } else {
+    el(cx, y, 26, 15, C('#d62a1c')); tri(cx-22, y-4, cx-46, y+8, cx-22, y+10, C('#d62a1c'));
+    el(cx+24, y-6, 12, 10, C('#d62a1c'));
+    ctx.fillStyle = '#ffd24a'; for (let i = 0; i < 4; i++) ctx.fillRect(cx-14+i*9, y-20, 5, 6);
+    el(cx+28, y-9, 3, 3, '#ff0');
+    ctx.fillStyle = C('#a01a10'); ctx.fillRect(cx-16, y+10, 8, 8); ctx.fillRect(cx+8, y+10, 8, 8);
+    if (e.ph === 'spit') el(cx+35, y-4, 6, 5, '#ff7a1a');
+  }
+}
+
+// ---------- Mise à jour ----------
+function update(){
+  if (state === 'talk'){
+    if (jp['Enter']){ talk.i++; if (talk.i >= talk.l.length){ talk = null; state = 'play'; } }
+    return;
+  }
+  if (state !== 'play'){ if (keys['Enter']) reset(); return; }
+  const p = player;
+
+  let dx = 0, dy = 0;
+  if (keys['ArrowUp'] || keys['z'] || keys['w'])    { dy = -1; p.dir = 0; }
+  else if (keys['ArrowDown'] || keys['s'])          { dy = 1;  p.dir = 2; }
+  else if (keys['ArrowLeft'] || keys['q'] || keys['a']) { dx = -1; p.dir = 3; }
+  else if (keys['ArrowRight'] || keys['d'])         { dx = 1;  p.dir = 1; }
+  if (p.atk > 0){ dx = dy = 0; p.atk--; }
+  moveEntity(p, dx * 2.5 + p.kx, dy * 2.5 + p.ky);
+  p.kx *= 0.8; p.ky *= 0.8;
+  if (p.inv > 0) p.inv--;
+  if (p.shCd > 0 && --p.shCd === 0) p.sh = 10;
+  if (p.healCd > 0) p.healCd--;
+  if (jp['e'] && crystals.has('forest') && p.healCd === 0){ p.hp = p.maxHp; p.healCd = 1800; }
+
+  if (keys[' '] && p.atk === 0 && !p.swordHeld){ p.atk = 14; p.swordHeld = true; }
+  if (!keys[' ']) p.swordHeld = false;
+
+  if (!loc){
+    if (p.x < -4 && rx > 0)                    { rx--; p.x = W*T - p.s - 2; }
+    if (p.x > W*T - p.s + 4 && rx < WORLD_W-1) { rx++; p.x = 2; }
+    if (p.y < -4 && ry > 0)                    { ry--; p.y = H*T - p.s - 2; }
+    if (p.y > H*T - p.s + 4 && ry < WORLD_H-1) { ry++; p.y = 2; }
+  }
+
+  const R = room();
+
+  // Portes de temple
+  const tcx = Math.floor((p.x + p.s/2) / T), tcy = Math.floor((p.y + p.s/2) / T);
+  if (R.g[tcy] && R.g[tcy][tcx] === 4){
+    if (loc){
+      const d = defById(loc); loc = null; rx = d.rx; ry = d.ry;
+      p.x = d.dx*T + 4; p.y = (d.dy+1)*T + 4;
+    } else {
+      const d = DEFS.find(d => d.rx === rx && d.ry === ry);
+      if (d){
+        const i = DEFS.indexOf(d);
+        if (i > 0 && !crystals.has(DEFS[i-1].id)){
+          p.y = (d.dy+1)*T + 4;
+          say([['La porte est scellée par une magie ancienne.', 'Il faut d’abord vaincre ' + (i === 1 ? 'le gardien de la Forêt.' : 'le gardien de l’Eau.')]]);
+        } else { loc = d.id; p.x = 7.5*T; p.y = 8*T; p.dir = 0; if (!d.seen){ d.seen = true; say([d.intro]); } }
+      }
+    }
+    return;
+  }
+
+  const sb = p.atk > 4 ? swordBox() : null;
+
+  for (const e of R.enemies){
+    e.t++;
+    if (e.boss){
+      bossAI(e, R);
+    } else {
+      if (e.t > 60 + Math.random()*60){ e.t = 0; e.dir = Math.floor(Math.random()*4); }
+      const sp = e.strong ? 1.4 : 1;
+      const cx = p.x - e.x, cy = p.y - e.y;
+      if (Math.hypot(cx, cy) < 120){
+        if (Math.abs(cx) > Math.abs(cy)) moveEntity(e, Math.sign(cx)*sp*1.2, 0); else moveEntity(e, 0, Math.sign(cy)*sp*1.2);
+      } else {
+      const [ex, ey] = DIRS[e.dir];
+      const ox = e.x, oy = e.y;
+      moveEntity(e, ex*sp, ey*sp);
+      if (e.x === ox && e.y === oy) e.dir = Math.floor(Math.random()*4);
+      }
+    }
+    if (e.hurt > 0) e.hurt--;
+
+    if (sb && e.hurt === 0 && sb.x < e.x + e.s && sb.x + sb.w > e.x && sb.y < e.y + e.s && sb.y + sb.h > e.y){
+      e.hp -= crystals.has('fire') ? 2 : 1; e.hurt = 15;
+      const [kx, ky] = DIRS[p.dir];
+      moveEntity(e, kx*(e.boss?6:16), ky*(e.boss?6:16));
+    }
+    if ((e.z || 0) < 8 && overlap(p, e)) hurtPlayer(e.x + e.s/2, e.y + e.s/2);
+  }
+  R.shots = (R.shots || []).filter(s => {
+    s.x += s.vx; s.y += s.vy;
+    if (Math.hypot(p.x+p.s/2 - s.x, p.y+p.s/2 - s.y) < s.r + 10){ hurtPlayer(s.x - s.vx*3, s.y - s.vy*3); return false; }
+    return --s.life > 0 && s.x > 0 && s.y > 0 && s.x < W*T && s.y < H*T;
+  });
+  R.enemies = R.enemies.filter(e => {
+    if (e.hp > 0) return true;
+    if (e.boss){ R.items.push({ x:e.x+12, y:e.y+12, s:16, type:'crystal', k:loc }); return false; }
+    const roll = Math.random();
+    if (roll < 0.5) R.items.push({ x:e.x+4, y:e.y+4, s:16, type:'rupee' });
+    else if (roll < 0.75) R.items.push({ x:e.x+4, y:e.y+4, s:16, type:'heart' });
+    return false;
+  });
+
+  R.items = R.items.filter(it => {
+    if (!overlap(p, it)) return true;
+    if (it.type === 'rupee') rupees++;
+    if (it.type === 'heart') p.hp = Math.min(p.maxHp, p.hp + 2);
+    if (it.type === 'crystal'){
+      const d = defById(it.k); crystals.add(d.id);
+      const pages = [['Tu obtiens le ' + d.cn + ' !', crystals.size + '/3 cristaux réunis.'], POWERS[d.id]];
+      if (d.id === 'forest') p.hp = p.maxHp;
+      if (d.id === 'water'){ p.sh = 10; p.shCd = 0; }
+      if (crystals.size === 3) pages.push(["Les trois cristaux s’illuminent !", "La Triforce est apparue au centre du monde."]);
+      say(pages);
+    }
+    return false;
+  });
+
+  if (!triforce && crystals.size === 3) triforce = { x: 7.5*T, y: 5*T, s: 28 };
+  if (triforce && !loc && rx === 1 && ry === 1 && overlap(p, triforce)) state = 'win';
+}
+
+// ---------- Dessin ----------
+function drawTile(t, x, y){
+  const px = x*T, py = y*T + HUD, d = loc ? defById(loc) : DEFS.find(d => d.rx === rx && d.ry === ry);
+  ctx.fillStyle = loc ? d.floor : '#5cb85c'; ctx.fillRect(px, py, T, T);
+  if (t === 1){
+    ctx.fillStyle = '#6b3e1f'; ctx.fillRect(px+12, py+20, 8, 12);
+    ctx.fillStyle = '#1e6b2a'; ctx.beginPath(); ctx.arc(px+16, py+14, 14, 0, 7); ctx.fill();
+  } else if (t === 2){
+    ctx.fillStyle = '#8a7f72'; ctx.beginPath(); ctx.ellipse(px+16, py+18, 14, 12, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#aaa094'; ctx.fillRect(px+8, py+10, 8, 4);
+  } else if (t === 3){
+    ctx.fillStyle = '#2f7fd6'; ctx.fillRect(px, py, T, T);
+    ctx.fillStyle = '#6fb2ff'; ctx.fillRect(px+4, py+8 + (Date.now()/200 % 4), 10, 2);
+  } else if (t === 4){
+    ctx.fillStyle = '#222'; ctx.fillRect(px+2, py+2, 28, 30);
+    ctx.strokeStyle = loc ? '#aaa' : d.col; ctx.lineWidth = 3; ctx.strokeRect(px+3, py+3, 26, 28);
+  } else if (t === 5){
+    ctx.fillStyle = '#e8481c'; ctx.fillRect(px, py, T, T);
+    ctx.fillStyle = '#ffb347'; ctx.fillRect(px+6 + (Date.now()/150 % 6), py+10, 8, 3);
+  } else if (t === 6){
+    ctx.fillStyle = '#4a4a52'; ctx.fillRect(px, py, T, T);
+    ctx.fillStyle = d.col; ctx.fillRect(px, py+T-4, T, 4);
+  }
+}
+
+function drawPlayer(){
+  const p = player;
+  if (p.inv > 0 && Math.floor(p.inv/4) % 2) return;
+  const x = p.x, y = p.y + HUD;
+  if (crystals.has('water') && p.sh > 0){
+    ctx.fillStyle = 'rgba(80,170,255,' + (0.15 + 0.03*p.sh) + ')'; ctx.beginPath(); ctx.arc(x+12, y+12, 20, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#8fd0ff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.fillStyle = '#2e8b2e'; ctx.fillRect(x+2, y+8, 20, 16);
+  ctx.fillStyle = '#f2c79a'; ctx.fillRect(x+5, y+2, 14, 10);
+  ctx.fillStyle = '#2e8b2e'; ctx.fillRect(x+3, y-2, 18, 5);
+  ctx.fillStyle = '#000';
+  if (p.dir !== 0){ ctx.fillRect(x+8, y+6, 2, 2); ctx.fillRect(x+14, y+6, 2, 2); }
+  ctx.fillStyle = '#6b3e1f'; ctx.fillRect(x+2, y+16, 20, 3);
+  if (p.atk > 4){
+    const b = swordBox();
+    ctx.fillStyle = crystals.has('fire') ? (Date.now() % 200 < 100 ? '#ff7a1a' : '#ffd24a') : '#ddd'; ctx.fillRect(b.x, b.y + HUD, b.w, b.h);
+    ctx.fillStyle = '#c9a227';
+    const [dx, dy] = DIRS[p.dir];
+    if (dx) ctx.fillRect(dx > 0 ? b.x : b.x + b.w - 5, b.y - 3 + HUD, 5, b.h + 6);
+    else    ctx.fillRect(b.x - 3, (dy > 0 ? b.y : b.y + b.h - 5) + HUD, b.w + 6, 5);
+  }
+}
+
+function drawEnemyOld(e){
+  const k = e.s / 24;
+  ctx.save(); ctx.translate(e.x, e.y + HUD); ctx.scale(k, k);
+  ctx.fillStyle = e.hurt % 4 > 1 ? '#fff' : (e.col || (e.strong ? '#3b4fd6' : '#d63b3b'));
+  ctx.beginPath(); ctx.arc(12, 12, 12, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(5, 7, 5, 5); ctx.fillRect(14, 7, 5, 5);
+  ctx.fillStyle = e.boss ? '#c00' : '#000'; ctx.fillRect(7, 9, 2, 2); ctx.fillRect(16, 9, 2, 2);
+  ctx.restore();
+}
+
+function drawHeart(x, y, fill){
+  ctx.fillStyle = fill === 2 ? '#e33' : fill === 1 ? '#e88' : '#444';
+  ctx.beginPath();
+  ctx.arc(x+4, y+4, 4, 0, 7); ctx.arc(x+10, y+4, 4, 0, 7);
+  ctx.moveTo(x, y+5); ctx.lineTo(x+7, y+13); ctx.lineTo(x+14, y+5); ctx.fill();
+}
+
+function drawCrystal(x, y, col){
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.moveTo(x+8, y); ctx.lineTo(x+14, y+8); ctx.lineTo(x+8, y+16); ctx.lineTo(x+2, y+8); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(x+6, y+4, 2, 4);
+}
+
+function drawItem(it){
+  const x = it.x, y = it.y + HUD;
+  if (it.type === 'rupee'){
+    ctx.fillStyle = '#2ee86b';
+    ctx.beginPath(); ctx.moveTo(x+8, y); ctx.lineTo(x+15, y+8); ctx.lineTo(x+8, y+16); ctx.lineTo(x+1, y+8); ctx.fill();
+  } else if (it.type === 'crystal'){
+    ctx.shadowColor = defById(it.k).col; ctx.shadowBlur = 12;
+    drawCrystal(x, y + Math.sin(Date.now()/200)*2, defById(it.k).col); ctx.shadowBlur = 0;
+  } else drawHeart(x+1, y+2, 2);
+}
+
+function drawTriforce(t){
+  const x = t.x, y = t.y + HUD, s = 14, glow = Math.sin(Date.now()/200)*3;
+  ctx.fillStyle = '#ffd700';
+  const tri = (a, b) => { ctx.beginPath(); ctx.moveTo(a+s/2, b); ctx.lineTo(a+s, b+s); ctx.lineTo(a, b+s); ctx.fill(); };
+  ctx.shadowColor = '#ff0'; ctx.shadowBlur = 10 + glow;
+  tri(x+7, y); tri(x, y+s); tri(x+s, y+s);
+  ctx.shadowBlur = 0;
+}
+
+function drawHUD(){
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, HUD);
+  for (let i = 0; i < player.maxHp/2; i++){
+    const v = Math.max(0, Math.min(2, player.hp - i*2));
+    drawHeart(12 + i*20, 10, v);
+  }
+  ctx.fillStyle = '#2ee86b'; ctx.font = '14px monospace';
+  ctx.fillText('◆ x ' + rupees, 12, 40);
+  DEFS.forEach((d, i) => drawCrystal(150 + i*24, 26, crystals.has(d.id) ? d.col : '#444'));
+  ctx.font = '11px monospace'; ctx.fillStyle = '#9f9';
+  if (crystals.has('forest')) ctx.fillText(player.healCd > 0 ? 'Soin ' + Math.ceil(player.healCd/60) + 's' : 'Soin [E] prêt', 228, 16);
+  ctx.fillStyle = '#8fd0ff';
+  if (crystals.has('water')) ctx.fillText('Bouclier ' + player.sh + '/10' + (player.sh === 0 ? ' ' + Math.ceil(player.shCd/60) + 's' : ''), 228, 30);
+  ctx.fillStyle = '#ffb347';
+  if (crystals.has('fire')) ctx.fillText('Épée de feu', 228, 44);
+  ctx.font = '14px monospace';
+  for (let y = 0; y < WORLD_H; y++) for (let x = 0; x < WORLD_W; x++){
+    ctx.fillStyle = (!loc && x === rx && y === ry) ? '#2ee86b' : '#999';
+    ctx.fillRect(420 + x*24, 6 + y*12, 20, 9);
+  }
+  DEFS.forEach(d => { ctx.fillStyle = crystals.has(d.id) ? '#fff' : d.col; ctx.fillRect(420 + d.rx*24 + 8, 6 + d.ry*12 + 2, 5, 5); });
+}
+
+function draw(){
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const R = room();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) drawTile(R.g[y][x], x, y);
+  R.items.forEach(drawItem);
+  (R.shots || []).forEach(s => { ctx.fillStyle = s.col; ctx.beginPath(); ctx.arc(s.x, s.y + HUD, s.r, 0, 7); ctx.fill(); });
+  const bs = R.enemies.find(e => e.boss);
+  if (bs){ ctx.fillStyle = '#000'; ctx.fillRect(156, HUD+6, 200, 9); ctx.fillStyle = defById(loc).col; ctx.fillRect(158, HUD+8, 196*bs.hp/bs.max, 5); }
+  if (triforce && !loc && rx === 1 && ry === 1) drawTriforce(triforce);
+  R.enemies.forEach(drawEnemy);
+  drawPlayer();
+  drawHUD();
+
+  if (state === 'talk'){
+    ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(16, 296, 480, 92);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(16, 296, 480, 92);
+    ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
+    talk.l[talk.i].forEach((s, i) => ctx.fillText(s, 30, 324 + i*22));
+    ctx.fillStyle = '#ffd700'; ctx.fillText('Entrée ▸', 420, 378);
+  } else if (state !== 'play'){
+    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, HUD, cv.width, cv.height - HUD);
+    ctx.fillStyle = state === 'win' ? '#ffd700' : '#e33';
+    ctx.font = 'bold 32px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(state === 'win' ? 'TRIFORCE RÉUNIE !' : 'GAME OVER', cv.width/2, 190);
+    ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
+    if (state === 'win') ctx.fillText('Eldoria retrouve la lumière. Merci, héros !', cv.width/2, 225);
+    ctx.font = '16px monospace';
+    ctx.fillText('Rubis : ' + rupees + '  —  Entrée pour rejouer', cv.width/2, 260);
+    ctx.textAlign = 'left';
+  } else if (triforce && !loc && !(rx === 1 && ry === 1)){
+    ctx.fillStyle = '#ffd700'; ctx.font = '14px monospace';
+    ctx.fillText('La Triforce est apparue au centre du monde !', 70, HUD + 20);
+  }
+}
+
+// ---------- Contrôles ----------
+addEventListener('keydown', e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (!e.repeat) jp[k] = true;
+  keys[k] = true;
+  if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
+});
+addEventListener('keyup', e => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+
+// ---------- Contrôles tactiles ----------
+function tapEnter(){ jp['Enter'] = true; keys['Enter'] = true; setTimeout(() => keys['Enter'] = false, 120); }
+document.querySelectorAll('#pad [data-k]').forEach(b => {
+  const k = b.dataset.k;
+  const on = e => { e.preventDefault(); try { b.releasePointerCapture(e.pointerId); } catch (_) {} keys[k] = true; jp[k] = true; };
+  const off = e => { e.preventDefault(); keys[k] = false; };
+  b.addEventListener('pointerdown', on);
+  b.addEventListener('pointerenter', e => { if (e.buttons) on(e); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, off));
+});
+document.getElementById('ok').addEventListener('pointerdown', e => { e.preventDefault(); tapEnter(); });
+cv.addEventListener('pointerdown', () => { if (state !== 'play') tapEnter(); });
+
+// Vitesse fixe : 60 mises à jour par seconde, quel que soit l’écran (60, 90, 120 Hz…)
+// Plein écran : le jeu occupe toute la fenêtre en gardant ses proportions
+function fit(){ const s = Math.min(innerWidth/512, innerHeight/400); cv.style.width = 512*s + 'px'; cv.style.height = 400*s + 'px'; }
+addEventListener('resize', fit); fit();
+document.getElementById('fs').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+});
+let last = performance.now(), acc = 0;
+function loop(now){
+  acc += Math.min(now - last, 100); last = now;
+  while (acc >= 1000/60){ update(); jp = {}; acc -= 1000/60; }
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
