@@ -26,6 +26,11 @@
     .hint { display:none; }
     #pad { display:flex; position:fixed; left:0; right:0; bottom:calc(env(safe-area-inset-bottom,0px) + 12px); padding:0 16px; justify-content:space-between; align-items:flex-end; pointer-events:none; }
   }
+  #move-controls { position:relative; width:176px; height:176px; }
+  #pad #move-toggle { position:absolute; bottom:100%; left:68px; width:40px; height:30px; margin-bottom:6px; font-size:20px; background:rgba(0,0,0,.65); }
+  #joystick { position:absolute; inset:10px; border-radius:50%; background:rgba(0,0,0,.35); border:2px solid rgba(255,255,255,.55); pointer-events:auto; touch-action:none; }
+  #stick { position:absolute; left:50%; top:50%; width:58px; height:58px; margin:-29px; border-radius:50%; background:rgba(255,255,255,.45); border:2px solid #ddd; box-sizing:border-box; pointer-events:none; }
+  #move-controls [hidden] { display:none !important; }
 </style>
 </head>
 <body>
@@ -33,11 +38,15 @@
 <button id="fs" title="Plein écran">⛶</button>
 <p class="hint">Flèches / ZQSD : bouger — Espace : épée — Entrée : dialogue / recommencer</p>
 <div id="pad">
+  <div id="move-controls">
+  <button id="move-toggle" aria-label="Activer le joystick" aria-pressed="false">⌄</button>
+  <div id="joystick" hidden><div id="stick"></div></div>
   <div id="dpad">
     <button class="u" data-k="ArrowUp">▲</button>
     <button class="l" data-k="ArrowLeft">◀</button>
     <button class="r" data-k="ArrowRight">▶</button>
     <button class="d" data-k="ArrowDown">▼</button>
+  </div>
   </div>
   <div id="act">
     <button id="ok">OK</button>
@@ -508,22 +517,46 @@ function hurtPlayer(fx, fy){
 function ganoxAI(b,R){
   const p=player, cx=b.x+b.s/2, cy=b.y+b.s/2, px=p.x+p.s/2, py=p.y+p.s/2;
   const a=Math.atan2(py-cy,px-cx), hard=b.phase===2; b.pt++;
-  if(Math.hypot(px-cx,py-cy)>55) moveEntity(b,Math.cos(a)*(hard?1.65:1),Math.sin(a)*(hard?1.65:1));
+  if(b.transform>0){b.transform--; b.pt=0; b.hurt=2; return;}
+  if(b.teleport>0){
+    if(--b.teleport===18){const spots=[[232,64],[384,152],[232,256],[80,152]]; b.side=((b.side||0)+1)%4; [b.x,b.y]=spots[b.side];}
+    b.hurt=2; return;
+  }
+  if(b.pendingTeleport && !(R.bolts||[]).length){b.pendingTeleport=false;b.lightningCount=0;b.teleport=36;return;}
   const orb=(ang,sp)=> (R.shots ||= []).push({x:cx,y:cy,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,r:hard?9:7,col:hard?'#ff42db':'#7133c9',life:150,dark:true});
   if(b.pt%(hard?48:85)===0){ for(let i=hard?-2:-1;i<=(hard?2:1);i++) orb(a+i*.23,hard?3.5:2.6); }
   if(hard && b.pt%135===0) for(let i=0;i<12;i++) orb(i*Math.PI/6,2.7);
   if(b.pt%(hard?90:145)===0){
+    b.lightningCount=(b.lightningCount||0)+1; if(b.lightningCount>=3)b.pendingTeleport=true;
     for(let i=0;i<(hard?5:1);i++) R.bolts.push({x:Math.max(40,Math.min(472,px+(i?Math.cos(i*1.57)*65:0))),y:Math.max(40,Math.min(312,py+(i?Math.sin(i*1.57)*65:0))),t:0,r:hard?29:22});
   }
 }
 function drawGanox(b){
-  const x=b.x+b.s/2,y=b.y+HUD+b.s/2, hard=b.phase===2;
-  ctx.save();ctx.translate(x,y);ctx.shadowColor=hard?'#ff29cf':'#9855ff';ctx.shadowBlur=15;
-  ctx.fillStyle=hard?'#481040':'#30204f';ctx.beginPath();ctx.moveTo(0,-24);ctx.lineTo(hard?35:23,25);ctx.lineTo(hard?-35:-23,25);ctx.closePath();ctx.fill();
-  ctx.fillStyle=hard?'#b52c83':'#7041a0';ctx.beginPath();ctx.arc(0,-9,16,0,Math.PI*2);ctx.fill();
-  ctx.fillStyle='#160c24';ctx.fillRect(-12,-12,24,12);ctx.fillStyle='#fff0a0';ctx.fillRect(-9,-9,5,4);ctx.fillRect(4,-9,5,4);
-  if(hard){ctx.fillStyle='#e447ad';for(const k of [-1,1]){ctx.beginPath();ctx.moveTo(k*8,-18);ctx.lineTo(k*27,-37);ctx.lineTo(k*19,-10);ctx.fill();}}
-  ctx.strokeStyle='#d9a5ff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(25,24);ctx.lineTo(25,-25);ctx.stroke();ctx.fillStyle='#e6aaff';ctx.beginPath();ctx.arc(25,-26,7,0,7);ctx.fill();ctx.restore();
+  const x=b.x+b.s/2,y=b.y+HUD+b.s/2, hard=b.phase===2, t=Date.now()/350;
+  ctx.save();ctx.translate(x,y);
+  const glow=hard?'#ff477e':'#a66cff';
+  const poly=(c,pts)=>{ctx.fillStyle=c;ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();};
+  const orb=(x,y,r,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();};
+  ctx.strokeStyle=glow;ctx.lineWidth=2;ctx.globalAlpha=.7;ctx.beginPath();ctx.ellipse(0,23,30,10,0,0,7);ctx.stroke();
+  for(let i=0;i<8;i++){let a=t+i*Math.PI/4;orb(Math.cos(a)*31,23+Math.sin(a)*10,2,glow);}
+  ctx.globalAlpha=b.teleport?Math.abs(b.teleport-18)/18:1;
+  ctx.translate(0,Math.sin(t)*2);ctx.shadowColor=glow;ctx.shadowBlur=12;
+  if(hard)for(const k of [-1,1]){
+    poly('#250d38',[[k*12,-8],[k*48,-35],[k*40,-4],[k*52,12],[k*30,8],[k*22,28],[k*10,8]]);
+    poly('#a82b65',[[k*14,-7],[k*44,-29],[k*30,0],[k*43,9],[k*22,5]]);
+    poly('#ffd08a',[[k*8,-18],[k*24,-43],[k*22,-18],[k*13,-10]]);
+  }
+  poly('#171126',[[-13,-13],[-24,4],[-28,29],[-9,24],[0,30],[10,24],[28,29],[24,4],[13,-13]]);
+  poly(hard?'#7b183c':'#493071',[[-12,-10],[-18,9],[-22,25],[0,18],[22,25],[18,9],[12,-10]]);
+  poly('#d6a64f',[[-16,-12],[-9,-7],[0,8],[9,-7],[16,-12],[10,4],[0,17],[-10,4]]);
+  poly('#24152f',[[-19,-10],[-15,-24],[0,-32],[15,-24],[19,-10],[10,1],[-10,1]]);
+  poly(hard?'#aab0c2':'#54406f',[[-12,-17],[0,-23],[12,-17],[9,-4],[0,2],[-9,-4]]);
+  poly('#100a19',[[-10,-15],[-2,-12],[-2,-7],[-10,-9]]);poly('#100a19',[[10,-15],[2,-12],[2,-7],[10,-9]]);
+  orb(-6,-11,2,hard?'#ff4038':'#f9e6ff');orb(6,-11,2,hard?'#ff4038':'#f9e6ff');orb(0,10,4,glow);
+  if(!hard){ctx.strokeStyle='#d6a64f';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(25,26);ctx.lineTo(25,-25);ctx.stroke();orb(25,-29,9,'#43226d');orb(25,-29,5,'#e6c6ff');}
+  ctx.globalAlpha=1;
+  if(b.teleport||b.transform){const q=b.transform?1-b.transform/150:1-b.teleport/36;ctx.strokeStyle=glow;ctx.lineWidth=3;for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(0,0,12+((q*100+i*18)%60),0,7);ctx.stroke();}for(let i=0;i<20;i++){let a=i*2.4+t;orb(Math.cos(a)*(20+q*45),Math.sin(a)*(20+q*45),2,glow);}}
+  ctx.restore();
 }
 function bossAI(b, R){
   if(b.kind==='ganox') return ganoxAI(b,R);
@@ -713,7 +746,7 @@ function update(){
     if (sb && e.hurt === 0 && inArc(e)){
       e.hp -= crystals.has('fire') ? 2 : 1; e.hurt = 15;
       const [kx, ky] = DIRS[p.dir];
-      moveEntity(e, kx*(e.boss?6:16), ky*(e.boss?6:16));
+      if(e.kind!=='ganox') moveEntity(e, kx*(e.boss?6:16), ky*(e.boss?6:16));
     }
     if ((e.z || 0) < 8 && overlap(p, e)) hurtPlayer(e.x + e.s/2, e.y + e.s/2);
   }
@@ -727,7 +760,7 @@ function update(){
     if (e.hp > 0) return true;
     if(e.kind==='ganox'){
       R.shots=[]; R.bolts=[];
-      if(e.phase===1){e.phase=2;e.hp=e.max=36;e.pt=0;e.hurt=45; e.x=232;e.y=64; say([['Ganox : Ma vraie forme se révèle !','GAN OX — Seigneur des ténèbres'.replace('GAN OX','GANOX')],['Sa vie est entièrement restaurée !','Attention aux pluies d’éclairs !']]);return true;}
+      if(e.phase===1){e.phase=2;e.hp=e.max=36;e.pt=0;e.hurt=150;e.transform=150;e.lightningCount=0;e.pendingTeleport=false;e.teleport=0; say([['Ganox : Ma vraie forme se révèle !','GAN OX — Seigneur des ténèbres'.replace('GAN OX','GANOX')],['Sa vie est entièrement restaurée !','Attention aux pluies d’éclairs !']]);return true;}
       triforce={x:7.5*T-14,y:2*T,s:28}; R.g[H-1][7]=R.g[H-1][8]=4;
       say([['Ganox est vaincu pour toujours !','Récupère la Matterlight pour sauver Eldoria.']]);return false;
     }
@@ -877,13 +910,26 @@ function drawHUD(){
   if (crystals.has('water')) ctx.fillText('Bouclier ' + player.sh + '/10' + (player.sh === 0 ? ' ' + Math.ceil(player.shCd/60) + 's' : ''), 228, 30);
   ctx.fillStyle = '#ffb347';
   if (crystals.has('fire')) ctx.fillText('Épée de feu', 228, 44);
-  ctx.font = '14px monospace';
-  for (let y = 0; y < WORLD_H; y++) for (let x = 0; x < WORLD_W; x++){
-    ctx.fillStyle = (!loc && x === rx && y === ry) ? '#2ee86b' : '#999';
-    ctx.fillRect(420 + x*24, 6 + y*12, 20, 9);
-  }
-  DEFS.forEach(d => { ctx.fillStyle = crystals.has(d.id) ? '#fff' : d.col; ctx.fillRect(420 + d.rx*24 + 8, 6 + d.ry*12 + 2, 5, 5); });
-  ctx.fillStyle = crystals.size === 3 ? '#ffd700' : '#666'; ctx.fillRect(420 + 24 + 8, 6 + 2, 5, 5);
+  // Carte globale : les neuf zones du royaume, à un pixel par case.
+  const mw=126,mh=90,mx=cv.width-mw-6,my=4;
+  const tw=mw/(WORLD_W*OW),th=mh/(WORLD_H*OH);
+  const colors=['#68b85c','#205b35','#8b8b85','#368cda','#f4d45c','#e85b22','#626478','#64caff','#ff9440','#333344','#a5a5b0','#ffdc62','#777785'];
+  ctx.save();
+  ctx.fillStyle='#111';ctx.fillRect(mx-3,my-3,mw+6,mh+6);
+  rooms.forEach((line,zy)=>line.forEach((zone,zx)=>zone.g.forEach((row,y)=>row.forEach((v,x)=>{
+    const gx=zx*OW+x,gy=zy*OH+y;
+    ctx.fillStyle=colors[v]||'#555';
+    ctx.fillRect(mx+Math.floor(gx*tw),my+Math.floor(gy*th),Math.floor((gx+1)*tw)-Math.floor(gx*tw),Math.floor((gy+1)*th)-Math.floor(gy*th));
+  }))));
+  ctx.strokeStyle='#e8dfb5';ctx.lineWidth=1;ctx.strokeRect(mx-.5,my-.5,mw+1,mh+1);
+  const d=loc?defById(loc):null;
+  const px=mx+(rx*OW+(d?d.dx+.5:(player.x+player.s/2)/T))*tw;
+  const py=my+(ry*OH+(d?d.dy+.5:(player.y+player.s/2)/T))*th;
+  if(!loc){ctx.strokeStyle='#fff9';ctx.strokeRect(mx+(rx*OW+camX/T)*tw,my+(ry*OH+camY/T)*th,cv.width/T*tw,(cv.height-HUD)/T*th);}
+  ctx.fillStyle='#111';ctx.fillRect(px-2,py-2,5,5);ctx.fillStyle='#fff';ctx.fillRect(px-1,py-1,3,3);
+  if(loc){ctx.font='9px monospace';ctx.fillStyle='#111';ctx.fillRect(mx,my+mh-12,mw,12);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(loc==='castle'?'Dans le château':'Dans le temple',mx+mw/2,my+mh-3);}
+  ctx.restore();
+
 }
 
 function draw(){
@@ -908,6 +954,10 @@ function draw(){
   ctx.restore();
   drawLight();
   drawHUD();
+  if(bs && bs.transform>0 && state==='play'){
+    const q=1-bs.transform/150;ctx.fillStyle=`rgba(210,80,255,${.25*Math.sin(q*Math.PI)})`;ctx.fillRect(0,HUD,cv.width,cv.height-HUD);
+    ctx.save();ctx.textAlign='center';ctx.font='bold 19px monospace';ctx.shadowColor='#ff477e';ctx.shadowBlur=12;ctx.fillStyle='#fff';ctx.fillText('GANOX — ÉVEIL DES TÉNÈBRES',256,HUD+65);ctx.restore();
+  }
 
   if (state === 'talk'){
     ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(16, 296, 480, 92);
@@ -950,6 +1000,40 @@ document.querySelectorAll('#pad [data-k]').forEach(b => {
   b.addEventListener('pointerenter', e => { if (e.buttons) on(e); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, off));
 });
+const moveToggle = document.getElementById('move-toggle');
+const joystick = document.getElementById('joystick');
+const stick = document.getElementById('stick');
+const dpad = document.getElementById('dpad');
+let joystickMode = false, stickPointer = null;
+function releaseStick(){
+  stickPointer = null;
+  stick.style.transform = '';
+  for (const k of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight']) keys[k] = false;
+}
+moveToggle.addEventListener('click', () => {
+  releaseStick(); joystickMode = !joystickMode;
+  joystick.hidden = !joystickMode; dpad.hidden = joystickMode;
+  moveToggle.textContent = joystickMode ? '⌃' : '⌄';
+  moveToggle.setAttribute('aria-pressed', String(joystickMode));
+  moveToggle.setAttribute('aria-label', joystickMode ? 'Revenir aux flèches' : 'Activer le joystick');
+});
+function moveStick(e){
+  if (e.pointerId !== stickPointer) return;
+  e.preventDefault();
+  const r = joystick.getBoundingClientRect();
+  const x = e.clientX-r.left-r.width/2, y = e.clientY-r.top-r.height/2;
+  const dist = Math.hypot(x,y), scale = Math.min(1, 45/(dist || 1));
+  stick.style.transform = `translate(${x*scale}px,${y*scale}px)`;
+  for (const k of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight']) keys[k] = false;
+  if (dist > 12) keys[Math.abs(x)>Math.abs(y) ? (x>0?'ArrowRight':'ArrowLeft') : (y>0?'ArrowDown':'ArrowUp')] = true;
+}
+joystick.addEventListener('pointerdown', e => {
+  if (stickPointer !== null) return;
+  stickPointer = e.pointerId; joystick.setPointerCapture(e.pointerId); moveStick(e);
+});
+joystick.addEventListener('pointermove', moveStick);
+for (const event of ['pointerup','pointercancel','lostpointercapture']) joystick.addEventListener(event, e => { if(e.pointerId === stickPointer) releaseStick(); });
+addEventListener('blur', releaseStick);
 document.getElementById('ok').addEventListener('pointerdown', e => { e.preventDefault(); tapEnter(); });
 cv.addEventListener('pointerdown', () => { if (state !== 'play') tapEnter(); });
 
