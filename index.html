@@ -59,7 +59,8 @@ const DEFS = [
   { id:'fire',   rx:1, ry:2, dx:6,  dy:5, cn:"Cristal du Feu",     col:'#e8481c', floor:'#4a2420', obs:5, mc:'#ff8a3d',
     intro:["Temple du Feu.", "La lave bouillonne. Un lézard géant attend."] }
 ];
-const defById = id => DEFS.find(d => d.id === id);
+const CASTLE = { id:'castle', rx:1, ry:0, dx:13, dy:5, col:'#ffd24a', floor:'#3a3350' };
+const defById = id => id === 'castle' ? CASTLE : DEFS.find(d => d.id === id);
 
 // ---------- Aléatoire déterministe ----------
 function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
@@ -110,7 +111,7 @@ function makeRoomOld(rx, ry){
 const OW = 28, OH = 20;
 let camX = 0, camY = 0;
 const rw = () => loc ? W : OW, rh = () => loc ? H : OH;
-function makeRoom(rx, ry){
+function makeRoomV2(rx, ry){
   const w = OW, h = OH, mx = w >> 1, my = h >> 1, r = rng(rx * 97 + ry * 31 + 7), g = [];
   for (let y = 0; y < h; y++){ g.push([]); for (let x = 0; x < w; x++) g[y].push((x === 0 || y === 0 || x === w-1 || y === h-1) ? 1 : 0); }
   if (ry > 0)         g[0][mx-1] = g[0][mx] = 0;
@@ -141,6 +142,91 @@ function makeRoom(rx, ry){
   return { g, enemies, items: [] };
 }
 
+// ---------- Carte organique : forêts, étangs et chemins sinueux ----------
+const nh = (x, y) => { const n = Math.sin(x*127.1 + y*311.7) * 43758.5453; return n - Math.floor(n); };
+const vnoise = (x, y) => {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf*xf*(3 - 2*xf), v = yf*yf*(3 - 2*yf);
+  const a = nh(xi, yi), b = nh(xi+1, yi), c = nh(xi, yi+1), d = nh(xi+1, yi+1);
+  return a + (b - a)*u + (c - a)*v + (a - b - c + d)*u*v;
+};
+function makeRoom(rx, ry){
+  const w = OW, h = OH, mx = w >> 1, my = h >> 1, r = rng(rx * 97 + ry * 31 + 7), s = rx * 53 + ry * 17, g = [];
+  const carve = (x0, y0, x1, y1) => {
+    for (let i = 0; i <= 70; i++){
+      const t = i / 70, cx = x0 + (x1 - x0)*t + 1.6*Math.sin(t*7 + s), cy = y0 + (y1 - y0)*t + 1.6*Math.cos(t*6 + s);
+      for (let y = Math.floor(cy) - 2; y <= cy + 2; y++) for (let x = Math.floor(cx) - 2; x <= cx + 2; x++)
+        if (y > 0 && x > 0 && y < h-1 && x < w-1 && Math.hypot(x - cx, y - cy) < 1.9) g[y][x] = 0;
+    }
+  };
+  for (let y = 0; y < h; y++){
+    g.push([]);
+    for (let x = 0; x < w; x++){
+      const edge = Math.min(x, y, w-1-x, h-1-y);
+      let t = edge < 1 + 3 * vnoise(x*0.35 + s, y*0.35 + s) ? 1 : 0;
+      if (!t && edge >= 2){
+        if (vnoise(x*0.22 + s, y*0.22 + 9) > 0.62) t = 1;
+        else if (vnoise(x*0.2 + 40 + s, y*0.2 + 3) > 0.7) t = 3;
+        else if (vnoise(x*0.3 + 80, y*0.3 + s) > 0.78 || r() < 0.025) t = 2;
+      }
+      g[y].push(t);
+    }
+  }
+  for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++){
+    if (Math.abs(x - (mx - .5 + 2.2*Math.sin(y*.45 + s))) < 2.3 || Math.abs(y - (my - .5 + 2.2*Math.sin(x*.4 + s*1.3))) < 2.3 || Math.hypot(x - mx + .5, y - my + .5) < 3.5) g[y][x] = 0;
+  }
+  const door = (vert, end) => {
+    const c = (vert ? mx : my) - .5;
+    for (let d = 0; d < 6; d++) for (let i = 0; i < (vert ? w : h); i++){
+      if (Math.abs(i - c) > 1 + d*.35) continue;
+      const a = end ? (vert ? h-1-d : w-1-d) : d;
+      if (vert) g[a][i] = 0; else g[i][a] = 0;
+    }
+  };
+  if (ry > 0) door(true, false);
+  if (ry < WORLD_H-1) door(true, true);
+  if (rx > 0) door(false, false);
+  if (rx < WORLD_W-1) door(false, true);
+  if (rx === 1 && ry === 0){
+    for (let y = 1; y < 11; y++) for (let x = 3; x < 25; x++) if (Math.hypot((x - 13.5)/10, (y - 5)/5.5) < 1) g[y][x] = 0;
+    for (let y = 3; y <= 5; y++) for (let x = 9; x <= 18; x++) g[y][x] = 10;
+    for (let y = 2; y <= 5; y++) for (const x of [8, 9, 18, 19]) g[y][x] = 12;
+    carve(13.5, 6.5, mx, my);
+    // Restaurer la façade après le creusement du chemin.
+    for (let y = 3; y <= 5; y++) for (let x = 10; x <= 17; x++) g[y][x] = 10;
+    g[5][13] = g[5][14] = 11;
+    for (let y = 6; y <= 9; y++) for (let x = 12; x <= 15; x++) g[y][x] = 0;
+  }
+  const d = DEFS.find(d => d.rx === rx && d.ry === ry);
+  if (d){
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (Math.hypot(i, j) <= 2.6) g[d.dy+j][d.dx+i] = 0;
+    carve(d.dx, d.dy + 1, mx, my);
+    g[d.dy][d.dx] = 4;
+  }
+  if (rx === 1 && ry === 0) g[my-1][w-1] = g[my][w-1] = 7;
+  if (rx === 2 && ry === 1) g[0][mx-1] = g[0][mx] = 7;
+  if (rx === 1 && ry === 1) g[h-1][mx-1] = g[h-1][mx] = 8;
+  if (rx === 0 && ry === 2) g[my-1][w-1] = g[my][w-1] = 8;
+  if (rx === 2 && ry === 2) g[my-1][0] = g[my][0] = 8;
+  const enemies = [], n = (rx === 1 && ry === 1) ? 0 : 4 + Math.floor(r() * 4);
+  let tries = 0;
+  while (enemies.length < n && tries++ < 400){
+    const x = 2 + Math.floor(r() * (w-4)), y = 2 + Math.floor(r() * (h-4));
+    if (g[y][x] === 0 && Math.hypot(x - mx, y - my) > 3){
+      const strong = r() < 0.3;
+      enemies.push({ x:x*T+4, y:y*T+4, s:24, dir:Math.floor(r()*4), t:0, hp: strong ? 3 : 1, strong, hurt:0, kind: strong ? 'slime' : 'snake' });
+    }
+  }
+  return { g, enemies, items: [] };
+}
+
+function makeCastle(){
+  const g = [];
+  for (let y = 0; y < H; y++){ g.push([]); for (let x = 0; x < W; x++) g[y].push((x === 0 || y === 0 || x === W-1 || y === H-1) ? 6 : 0); }
+  g[H-1][7] = g[H-1][8] = 4;
+  [[3,3],[3,7],[12,3],[12,7]].forEach(([x, y]) => g[y][x] = 6);
+  return { g, enemies: [{x:232,y:64,s:48,hp:24,max:24,boss:true,kind:'ganox',phase:1,t:0,hurt:0,pt:0}], items: [], bolts: [] };
+}
+
 function makeTemple(d){
   const g = [];
   for (let y = 0; y < H; y++){
@@ -166,13 +252,13 @@ function say(pages){ talk = { l:pages, i:0 }; state = 'talk'; }
 function reset(){
   rooms = [];
   for (let y = 0; y < WORLD_H; y++){ rooms.push([]); for (let x = 0; x < WORLD_W; x++) rooms[y].push(makeRoom(x,y)); }
-  temples = {}; DEFS.forEach(d => { temples[d.id] = makeTemple(d); d.seen = false; });
+  temples = {}; DEFS.forEach(d => { temples[d.id] = makeTemple(d); d.seen = false; }); temples.castle = makeCastle();
   rx = 1; ry = 1; loc = null;
   player = { x: OW/2*T - 12, y: OH/2*T - 12, s: 24, dir: 2, hp: 6, maxHp: 6, atk: 0, inv: 0, kx:0, ky:0, sh:0, shCd:0, healCd:0 };
   rupees = 0; state = 'play'; triforce = null; crystals = new Set();
   say([
-    ["Le royaume d’Eldoria est plongé dans l’obscurité.", "Le sorcier Ganox a brisé la Triforce."],
-    ['Trois cristaux sacrés peuvent la rassembler. Va', 'd’abord au nord-ouest : le Temple de la Forêt.'],
+    ["Le royaume d’Eldoria est plongé dans l’obscurité.", 'Le sorcier Ganox a volé la Matterlight.'],
+    ['Trois cristaux ouvrent le château du nord, où elle', 'est cachée. Va d’abord au Temple de la Forêt (NO).'],
     ['Puis le Temple de l’Eau (nord-est), et enfin', 'celui du Feu (sud). Bonne chance, héros !']
   ]);
 }
@@ -187,6 +273,7 @@ function solidAt(px, py){
   const t = room().g[ty][tx];
   if (t === 7) return !crystals.has('forest');
   if (t === 8) return !crystals.has('water');
+  if (t === 11) return crystals.size < 3;
   return t !== 0 && t !== 4;
 }
 function blocked(x, y, s){
@@ -244,6 +331,7 @@ function drawTile(t, x, y){
     rc('rgba(0,0,0,.2)', 0, T-2, T, 2); rc('rgba(0,0,0,.2)', T-2, 0, 2, T);
     if (h > .8) rc('rgba(0,0,0,.18)', 6 + h*10, 8 + h*8, 8, 1);
     if (h < .1) rc('rgba(255,255,255,.08)', 10, 10, 12, 12);
+    if (loc === 'castle' && (x === 7 || x === 8) && t === 0){ rc('#8a1c2a', 0, 0, T, T); rc('#c9a227', x === 7 ? 0 : T-2, 0, 2, T); }
   } else {
     rc((x + y) % 2 ? '#5ab85a' : '#5cbc5c', 0, 0, T, T);
     if (h < .45){ const o = (h*40) % 18; rc('#47a047', 4+o, 10, 2, 5); rc('#47a047', 7+o, 7, 2, 8); rc('#47a047', 10+o, 10, 2, 5); }
@@ -262,6 +350,11 @@ function drawTile(t, x, y){
     rc('#2a73c9', 0, 0, T, T); rc('#2f7fd6', 0, 8, T, 8);
     for (let i = 0; i < 3; i++) rc('rgba(255,255,255,.45)', 4 + (now/60 + i*9 + x*7) % 18, 5 + i*10, 8, 2);
     rc('rgba(255,255,255,.12)', 0, 0, T, 2);
+    const nb = (a, b) => (room().g[y+b] || [])[x+a];
+    if (nb(0,-1) !== 3) rc('#e2d6a0', 0, 0, T, 4);
+    if (nb(0,1) !== 3) rc('#e2d6a0', 0, T-4, T, 4);
+    if (nb(-1,0) !== 3) rc('#e2d6a0', 0, 0, 4, T);
+    if (nb(1,0) !== 3) rc('#e2d6a0', T-4, 0, 4, T);
   } else if (t === 4){
     const col = loc ? '#aaa' : d.col;
     rc('#666', 0, 3, T, T-3); rc('#2a2a2a', 3, 6, 26, 26);
@@ -280,6 +373,16 @@ function drawTile(t, x, y){
     rc('#3c3c44', 0, 0, T, T); rc(d.col, 2, 2, T-4, T-4); rc('#2a2a30', 5, 5, T-10, T-10);
     for (let i = 0; i < 3; i++) rc('#777', 8 + i*7, 5, 3, T-10);
     rc('#777', 5, 14, T-10, 3);
+  } else if (t === 10 || t === 12){
+    const tw = t === 12, up = (room().g[y-1] || [])[x];
+    rc(tw ? '#6a6a78' : '#8d8d9c', 0, 0, T, T); rc('rgba(0,0,0,.2)', 0, 10, T, 2); rc('rgba(0,0,0,.2)', 0, 21, T, 2);
+    rc('rgba(0,0,0,.2)', y % 2 ? 8 : 18, 0, 2, 10); rc('rgba(0,0,0,.2)', y % 2 ? 22 : 10, 12, 2, 9); rc('rgba(255,255,255,.12)', 0, 0, T, 2);
+    
+    if (tw && up !== 12){ rc('#a02227', 0, 0, T, 12); rc('#c9363c', 0, 0, T, 4); }
+  } else if (t === 11){
+    rc('#8d8d9c', 0, 0, T, T);
+    if (crystals.size === 3){ rc('#15121f', 4, 4, 24, 28); ctx.globalAlpha = .35 + .15*Math.sin(now/200); rc('#ffd24a', 4, 4, 24, 28); ctx.globalAlpha = 1; }
+    else { rc('#4a3a22', 3, 3, 26, 29); for (let i = 0; i < 4; i++) rc('#222', 6 + i*6, 3, 3, 29); rc('#222', 3, 14, 26, 3); rc('#c9a227', 13, 12, 6, 6); }
   } else if (t === 7 || t === 8){
     if (t === 7 ? !crystals.has('forest') : !crystals.has('water')){
       const c = t === 7 ? '79,195,247' : '255,106,42', al = 0.55 + Math.sin(now/250 + x + y)*0.15;
@@ -288,6 +391,32 @@ function drawTile(t, x, y){
       ctx.beginPath(); ctx.moveTo(px+16, py+7); ctx.lineTo(px+25, py+16); ctx.lineTo(px+16, py+25); ctx.lineTo(px+7, py+16); ctx.closePath(); ctx.stroke();
     }
   }
+}
+
+// Grande porte unique du château, dessinée sur les deux cases de passage.
+function drawCastleGate(){
+  const x = 13*T, y = 5*T + HUD, open = crystals.size === 3;
+  ctx.save(); ctx.translate(x,y);
+  const rect = (c,a,b,w,h) => { ctx.fillStyle=c; ctx.fillRect(a,b,w,h); };
+  const arch = (r, bottom) => { ctx.beginPath(); ctx.moveTo(32-r,bottom); ctx.lineTo(32-r,-8); ctx.arc(32,-8,r,Math.PI,0); ctx.lineTo(32+r,bottom); ctx.closePath(); };
+  arch(36,32); ctx.fillStyle='#33271e'; ctx.fill();
+  arch(32,32); ctx.fillStyle='#ffcf55'; ctx.fill();
+  arch(26,32); ctx.fillStyle=open?'#100c20':'#713c20'; ctx.fill();
+  ctx.save(); arch(26,32); ctx.clip();
+  if (!open){
+    for(let i=8;i<60;i+=8){ rect('#a96532',i,-35,5,70); rect('#402315',i+5,-35,2,70); }
+    rect('#352b26',30,-35,4,70);
+    for(const j of [-7,17]){ rect('#302b29',6,j,52,5); rect('#d6a64b',8,j+1,48,2); }
+    rect('#ffe078',26,5,12,12); rect('#35251a',31,8,3,6);
+  } else {
+    rect('#8a263b',12,20,40,12); rect('#ffcf55',12,20,3,12); rect('#ffcf55',49,20,3,12);
+  }
+  ctx.restore();
+  rect('#ffe08a',-3,32,70,4); rect('#77717a',-6,36,76,5);
+  ctx.font='bold 11px monospace'; ctx.textAlign='center';
+  rect('#201a19',-37,-59,138,17); ctx.fillStyle='#ffe08a'; ctx.fillText('ENTRÉE DU CHÂTEAU',32,-47);
+  rect('#201a19',-27,45,118,17); ctx.fillStyle=open?'#aaff9c':'#ffe08a'; ctx.fillText(open?'PORTE OUVERTE':crystals.size+'/3 CRISTAUX',32,57);
+  ctx.restore();
 }
 
 function drawPlayer(){
@@ -324,10 +453,33 @@ function drawSlash(){
   const bl = R - 21;
   ctx.fillStyle = '#5a3a1a'; ctx.fillRect(6, -2, 6, 4);
   ctx.fillStyle = '#c9a227'; ctx.fillRect(3, -3, 3, 6); ctx.fillRect(12, -7, 4, 14);
-  ctx.fillStyle = fire ? (Date.now() % 200 < 100 ? '#ff7a1a' : '#ffd24a') : '#dfe8f0';
+  let bf = '#dfe8f0';
+  if (fire){ bf = ctx.createLinearGradient(16, 0, 21 + bl, 0); bf.addColorStop(0, '#ffe58a'); bf.addColorStop(.5, '#ff8a1f'); bf.addColorStop(1, '#e02a12'); ctx.shadowColor = '#ff6a00'; ctx.shadowBlur = 14; }
+  ctx.fillStyle = bf;
   ctx.beginPath(); ctx.moveTo(16, -3); ctx.lineTo(16 + bl, -2); ctx.lineTo(21 + bl, 0); ctx.lineTo(16 + bl, 2); ctx.lineTo(16, 3); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(17, -1, bl - 2, 1);
+  if (fire){
+    const nw = Date.now();
+    ctx.fillStyle = '#c0281a'; ctx.fillRect(12, -8, 4, 16);
+    for (let i = 0; i < 7; i++){
+      const fx = 18 + i*(bl/6), fl = 3 + 3*Math.abs(Math.sin(nw/90 + i*1.7));
+      ctx.fillStyle = i % 2 ? 'rgba(255,200,60,.75)' : 'rgba(255,90,20,.7)';
+      ctx.beginPath(); ctx.ellipse(fx, -3 - fl/2, 2.2, fl, 0, 0, 7); ctx.ellipse(fx + 2, 3 + fl/2, 1.8, fl*0.8, 0, 0, 7); ctx.fill();
+    }
+    for (let i = 0; i < 6; i++){ const q = (nw/130 + i*0.37) % 1; ctx.fillStyle = 'rgba(255,' + Math.floor(200 - 120*q) + ',40,' + (1 - q) + ')'; ctx.fillRect(18 + (bl + 4)*((i*0.31) % 1), (i % 2 ? -1 : 1) * (5 + q*10), 2, 2); }
+  }
   ctx.restore();
+}
+
+function drawTriforce(t){
+  const now = Date.now(), cx = t.x + 14, cy = t.y + HUD + 12 + Math.sin(now/300)*3;
+  ctx.fillStyle = '#6c6c78'; ctx.fillRect(cx - 14, cy + 20, 28, 8); ctx.fillStyle = '#8d8d9c'; ctx.fillRect(cx - 10, cy + 14, 20, 8);
+  const gr = ctx.createRadialGradient(cx, cy, 2, cx, cy, 36);
+  gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.4, 'rgba(120,220,255,.5)'); gr.addColorStop(1, 'rgba(120,220,255,0)');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, 36, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, 8, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(210,248,255,.95)';
+  for (let i = 0; i < 6; i++){ const a = now/700 + i*Math.PI/3; ctx.fillRect(cx + Math.cos(a)*22 - 1.5, cy + Math.sin(a)*22 - 1.5, 3, 3); }
 }
 
 function drawLight(){
@@ -353,7 +505,28 @@ function hurtPlayer(fx, fy){
   if (p.hp <= 0) state = 'over';
 }
 
+function ganoxAI(b,R){
+  const p=player, cx=b.x+b.s/2, cy=b.y+b.s/2, px=p.x+p.s/2, py=p.y+p.s/2;
+  const a=Math.atan2(py-cy,px-cx), hard=b.phase===2; b.pt++;
+  if(Math.hypot(px-cx,py-cy)>55) moveEntity(b,Math.cos(a)*(hard?1.65:1),Math.sin(a)*(hard?1.65:1));
+  const orb=(ang,sp)=> (R.shots ||= []).push({x:cx,y:cy,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,r:hard?9:7,col:hard?'#ff42db':'#7133c9',life:150,dark:true});
+  if(b.pt%(hard?48:85)===0){ for(let i=hard?-2:-1;i<=(hard?2:1);i++) orb(a+i*.23,hard?3.5:2.6); }
+  if(hard && b.pt%135===0) for(let i=0;i<12;i++) orb(i*Math.PI/6,2.7);
+  if(b.pt%(hard?90:145)===0){
+    for(let i=0;i<(hard?5:1);i++) R.bolts.push({x:Math.max(40,Math.min(472,px+(i?Math.cos(i*1.57)*65:0))),y:Math.max(40,Math.min(312,py+(i?Math.sin(i*1.57)*65:0))),t:0,r:hard?29:22});
+  }
+}
+function drawGanox(b){
+  const x=b.x+b.s/2,y=b.y+HUD+b.s/2, hard=b.phase===2;
+  ctx.save();ctx.translate(x,y);ctx.shadowColor=hard?'#ff29cf':'#9855ff';ctx.shadowBlur=15;
+  ctx.fillStyle=hard?'#481040':'#30204f';ctx.beginPath();ctx.moveTo(0,-24);ctx.lineTo(hard?35:23,25);ctx.lineTo(hard?-35:-23,25);ctx.closePath();ctx.fill();
+  ctx.fillStyle=hard?'#b52c83':'#7041a0';ctx.beginPath();ctx.arc(0,-9,16,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#160c24';ctx.fillRect(-12,-12,24,12);ctx.fillStyle='#fff0a0';ctx.fillRect(-9,-9,5,4);ctx.fillRect(4,-9,5,4);
+  if(hard){ctx.fillStyle='#e447ad';for(const k of [-1,1]){ctx.beginPath();ctx.moveTo(k*8,-18);ctx.lineTo(k*27,-37);ctx.lineTo(k*19,-10);ctx.fill();}}
+  ctx.strokeStyle='#d9a5ff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(25,24);ctx.lineTo(25,-25);ctx.stroke();ctx.fillStyle='#e6aaff';ctx.beginPath();ctx.arc(25,-26,7,0,7);ctx.fill();ctx.restore();
+}
 function bossAI(b, R){
+  if(b.kind==='ganox') return ganoxAI(b,R);
   const p = player, k = b.kind;
   const cx = b.x + b.s/2, cy = b.y + b.s/2, px = p.x + p.s/2, py = p.y + p.s/2;
   const dist = Math.hypot(px - cx, py - cy) || 1;
@@ -418,6 +591,7 @@ function drawEnemy(e){
 }
 
 function drawBoss(e){
+  if(e.kind==='ganox') return drawGanox(e);
   const z = e.z || 0, cx = e.x + e.s/2, cy = e.y + HUD + e.s/2, y = cy - z, hu = e.hurt % 4 > 1;
   const C = c => hu ? '#fff' : c;
   const el = (a, b, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(a, b, rx, ry, 0, 0, 7); ctx.fill(); };
@@ -465,9 +639,9 @@ function update(){
   if ((dx || dy) && !p.sealCd && !loc){
     const q = room().g[Math.floor((p.y + p.s/2 + dy*18) / T)];
     const tt = q && q[Math.floor((p.x + p.s/2 + dx*18) / T)];
-    if ((tt === 7 && !crystals.has('forest')) || (tt === 8 && !crystals.has('water'))){
+    if ((tt === 7 && !crystals.has('forest')) || (tt === 8 && !crystals.has('water')) || (tt === 11 && crystals.size < 3)){
       p.sealCd = 240;
-      say([tt === 7 ? ['Un sceau d’eau bloque le passage.', 'Vaincs d’abord le gardien de la Forêt.'] : ['Un sceau de feu bloque le passage.', 'Vaincs d’abord le gardien de l’Eau.']]);
+      say([tt === 11 ? ['Les portes du château sont scellées.', 'Rassemble les trois cristaux des temples.'] : tt === 7 ? ['Un sceau d’eau bloque le passage.', 'Vaincs d’abord le gardien de la Forêt.'] : ['Un sceau de feu bloque le passage.', 'Vaincs d’abord le gardien de l’Eau.']]);
     }
   }
   p.kx *= 0.8; p.ky *= 0.8;
@@ -492,6 +666,11 @@ function update(){
 
   // Portes de temple
   const tcx = Math.floor((p.x + p.s/2) / T), tcy = Math.floor((p.y + p.s/2) / T);
+  if (!loc && R.g[tcy] && R.g[tcy][tcx] === 11 && crystals.size === 3){
+    loc = 'castle'; p.x = 7.5*T; p.y = 8*T; p.dir = 0;
+    if(R && temples.castle.enemies.length){ temples.castle.g[H-1][7]=temples.castle.g[H-1][8]=9; say([['Ganox : Tu ne prendras jamais la Matterlight !', 'Esquive mes éclairs et mes boules obscures !']]); }
+    return;
+  }
   if (R.g[tcy] && R.g[tcy][tcx] === 4){
     if (loc){
       const d = defById(loc); loc = null; rx = d.rx; ry = d.ry;
@@ -543,8 +722,15 @@ function update(){
     if (Math.hypot(p.x+p.s/2 - s.x, p.y+p.s/2 - s.y) < s.r + 10){ hurtPlayer(s.x - s.vx*3, s.y - s.vy*3); return false; }
     return --s.life > 0 && s.x > 0 && s.y > 0 && s.x < W*T && s.y < H*T;
   });
+  if(R.bolts) R.bolts=R.bolts.filter(b=>{ b.t++; if(b.t===40 && Math.hypot(p.x+p.s/2-b.x,p.y+p.s/2-b.y)<b.r+10) hurtPlayer(b.x,b.y); return b.t<55; });
   R.enemies = R.enemies.filter(e => {
     if (e.hp > 0) return true;
+    if(e.kind==='ganox'){
+      R.shots=[]; R.bolts=[];
+      if(e.phase===1){e.phase=2;e.hp=e.max=36;e.pt=0;e.hurt=45; e.x=232;e.y=64; say([['Ganox : Ma vraie forme se révèle !','GAN OX — Seigneur des ténèbres'.replace('GAN OX','GANOX')],['Sa vie est entièrement restaurée !','Attention aux pluies d’éclairs !']]);return true;}
+      triforce={x:7.5*T-14,y:2*T,s:28}; R.g[H-1][7]=R.g[H-1][8]=4;
+      say([['Ganox est vaincu pour toujours !','Récupère la Matterlight pour sauver Eldoria.']]);return false;
+    }
     if (e.boss){
       R.items.push({ x:e.x+12, y:e.y+12, s:16, type:'crystal', k:loc });
       R.g[H-1][7] = R.g[H-1][8] = 4; R.shots = [];
@@ -566,14 +752,14 @@ function update(){
       const pages = [['Tu obtiens le ' + d.cn + ' !', crystals.size + '/3 cristaux réunis.'], POWERS[d.id]];
       if (d.id === 'forest') p.hp = p.maxHp;
       if (d.id === 'water'){ p.sh = 10; p.shCd = 0; }
-      if (crystals.size === 3) pages.push(["Les trois cristaux s’illuminent !", "La Triforce est apparue au centre du monde."]);
+      if (crystals.size === 3) pages.push(["Les trois cristaux s’illuminent !", 'Les portes du château, au nord, s’ouvrent !']);
       say(pages);
     }
     return false;
   });
 
-  if (!triforce && crystals.size === 3) triforce = { x: OW/2*T - 14, y: OH/2*T - 14, s: 28 };
-  if (triforce && !loc && rx === 1 && ry === 1 && overlap(p, triforce)) state = 'win';
+
+  if (triforce && loc === 'castle' && overlap(p, triforce)) state = 'win';
 }
 
 // ---------- Dessin ----------
@@ -667,7 +853,7 @@ function drawItem(it){
   } else drawHeart(x+1, y+2, 2);
 }
 
-function drawTriforce(t){
+function drawTriforceOld(t){
   const x = t.x, y = t.y + HUD, s = 14, glow = Math.sin(Date.now()/200)*3;
   ctx.fillStyle = '#ffd700';
   const tri = (a, b) => { ctx.beginPath(); ctx.moveTo(a+s/2, b); ctx.lineTo(a+s, b+s); ctx.lineTo(a, b+s); ctx.fill(); };
@@ -697,6 +883,7 @@ function drawHUD(){
     ctx.fillRect(420 + x*24, 6 + y*12, 20, 9);
   }
   DEFS.forEach(d => { ctx.fillStyle = crystals.has(d.id) ? '#fff' : d.col; ctx.fillRect(420 + d.rx*24 + 8, 6 + d.ry*12 + 2, 5, 5); });
+  ctx.fillStyle = crystals.size === 3 ? '#ffd700' : '#666'; ctx.fillRect(420 + 24 + 8, 6 + 2, 5, 5);
 }
 
 function draw(){
@@ -708,11 +895,14 @@ function draw(){
   ctx.save(); ctx.translate(-camX, -camY);
   const x0 = Math.floor(camX/T), y0 = Math.floor(camY/T);
   for (let y = y0; y < Math.min(rh(), y0 + 13); y++) for (let x = x0; x < Math.min(rw(), x0 + 18); x++) drawTile(R.g[y][x], x, y);
+  if (!loc && rx === CASTLE.rx && ry === CASTLE.ry) drawCastleGate();
   R.items.forEach(drawItem);
   (R.shots || []).forEach(s => { ctx.fillStyle = s.col; ctx.beginPath(); ctx.arc(s.x, s.y + HUD, s.r, 0, 7); ctx.fill(); });
+  (R.bolts||[]).forEach(b=>{ctx.save();ctx.translate(b.x,b.y+HUD);ctx.strokeStyle=b.t<40?'#ffadff':'#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,b.r,0,7);ctx.stroke();if(b.t>=40){ctx.shadowColor='#d64aff';ctx.shadowBlur=18;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(8,-100);ctx.lineTo(-12,-65);ctx.lineTo(10,-45);ctx.lineTo(0,0);ctx.stroke();}ctx.restore();});
   const bs = R.enemies.find(e => e.boss);
   if (bs){ ctx.fillStyle = '#000'; ctx.fillRect(156, HUD+6, 200, 9); ctx.fillStyle = defById(loc).col; ctx.fillRect(158, HUD+8, 196*bs.hp/bs.max, 5); }
-  if (triforce && !loc && rx === 1 && ry === 1) drawTriforce(triforce);
+  if(bs && bs.kind==='ganox'){ctx.fillStyle='#fff';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText(bs.phase===1?'GANOX — Sorcier noir':'GANOX — Seigneur des ténèbres',256,HUD+28);ctx.textAlign='left';}
+  if (triforce && loc === 'castle') drawTriforce(triforce);
   R.enemies.forEach(drawEnemy);
   drawPlayer();
   ctx.restore();
@@ -729,15 +919,15 @@ function draw(){
     ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, HUD, cv.width, cv.height - HUD);
     ctx.fillStyle = state === 'win' ? '#ffd700' : '#e33';
     ctx.font = 'bold 32px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(state === 'win' ? 'TRIFORCE RÉUNIE !' : 'GAME OVER', cv.width/2, 190);
+    ctx.fillText(state === 'win' ? 'MATTERLIGHT RETROUVÉE !' : 'GAME OVER', cv.width/2, 190);
     ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
     if (state === 'win') ctx.fillText('Eldoria retrouve la lumière. Merci, héros !', cv.width/2, 225);
     ctx.font = '16px monospace';
     ctx.fillText('Rubis : ' + rupees + '  —  Entrée pour rejouer', cv.width/2, 260);
     ctx.textAlign = 'left';
-  } else if (triforce && !loc && !(rx === 1 && ry === 1)){
+  } else if (crystals.size === 3 && !loc && !(rx === 1 && ry === 0)){
     ctx.fillStyle = '#ffd700'; ctx.font = '14px monospace';
-    ctx.fillText('La Triforce est apparue au centre du monde !', 70, HUD + 20);
+    ctx.fillText('La Matterlight t’attend au château, au nord !', 60, HUD + 20);
   }
 }
 
