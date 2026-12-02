@@ -149,7 +149,7 @@ function makeTemple(d){
   }
   g[H-1][7] = g[H-1][8] = 4;
   [[5,4],[10,4],[5,7],[10,7]].forEach(([x,y]) => g[y][x] = d.obs);
-  const enemies = [[3,2],[12,2],[12,7]].map(([x,y]) =>
+  const enemies = [].map(([x,y]) =>
     ({ x:x*T+4, y:y*T+4, s:24, dir:0, t:0, hp:2, strong:false, hurt:0, col:d.mc, kind:d.id==='fire'?'snake':'slime' }));
   const bhp = d.id === 'fire' ? 12 : 10;
   enemies.push({ x:216, y:2*T, s:48, dir:0, t:0, hp:bhp, max:bhp, strong:true, hurt:0, boss:true, col:d.col,
@@ -209,7 +209,7 @@ function swordBox(){
 
 // ---------- Coup d’épée en arc (±45° devant le joueur) ----------
 function inArc(e){
-  const p = player, R = crystals.has('fire') ? 62 : 40, [dx, dy] = DIRS[p.dir];
+  const p = player, R = crystals.has('fire') ? 60 : 38, [dx, dy] = DIRS[p.dir];
   const ex = e.x + e.s/2 - (p.x + p.s/2), ey = e.y + e.s/2 - (p.y + p.s/2), dist = Math.hypot(ex, ey) || 1;
   if (dist > R + e.s/2) return false;
   let diff = Math.abs(Math.atan2(ey, ex) - Math.atan2(dy, dx));
@@ -217,7 +217,7 @@ function inArc(e){
   return diff <= Math.PI/4 + Math.asin(Math.min(1, (e.s/2) / dist));
 }
 
-function drawSlash(){
+function drawSlashOld(){
   const p = player, fire = crystals.has('fire'), R = fire ? 62 : 40, [dx, dy] = DIRS[p.dir];
   const base = Math.atan2(dy, dx), t = Math.min(1, (8 - p.atk) / 6), a = base - Math.PI/4 + t*Math.PI/2;
   const cx = p.x + p.s/2, cy = p.y + p.s/2 + HUD, ca = Math.cos(a), sa = Math.sin(a);
@@ -229,6 +229,112 @@ function drawSlash(){
   ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(cx + ca*12 - sa*6, cy + sa*12 + ca*6); ctx.lineTo(cx + ca*12 + sa*6, cy + sa*12 - ca*6); ctx.stroke();
   ctx.lineCap = 'butt';
+}
+
+// ---------- Graphismes détaillés ----------
+const hash = (x, y) => { const n = Math.sin(x*127.1 + y*311.7) * 43758.5453; return n - Math.floor(n); };
+
+function drawTile(t, x, y){
+  const px = x*T, py = y*T + HUD, h = hash(x, y), now = Date.now();
+  const d = loc ? defById(loc) : DEFS.find(d => d.rx === rx && d.ry === ry);
+  const rc = (c, a, b, w, hh) => { ctx.fillStyle = c; ctx.fillRect(px + a, py + b, w, hh); };
+  const ov = (c, a, b, ra, rb) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(px + a, py + b, ra, rb, 0, 0, 7); ctx.fill(); };
+  if (loc){
+    rc(d.floor, 0, 0, T, T); rc('rgba(255,255,255,.07)', 0, 0, T, 2); rc('rgba(255,255,255,.07)', 0, 0, 2, T);
+    rc('rgba(0,0,0,.2)', 0, T-2, T, 2); rc('rgba(0,0,0,.2)', T-2, 0, 2, T);
+    if (h > .8) rc('rgba(0,0,0,.18)', 6 + h*10, 8 + h*8, 8, 1);
+    if (h < .1) rc('rgba(255,255,255,.08)', 10, 10, 12, 12);
+  } else {
+    rc((x + y) % 2 ? '#5ab85a' : '#5cbc5c', 0, 0, T, T);
+    if (h < .45){ const o = (h*40) % 18; rc('#47a047', 4+o, 10, 2, 5); rc('#47a047', 7+o, 7, 2, 8); rc('#47a047', 10+o, 10, 2, 5); }
+    if (h > .9){ rc('#fff', 10, 12, 3, 3); rc('#ffd24a', 11, 13, 1, 1); rc('#fff', 20, 22, 3, 3); }
+    else if (h > .84){ rc('#ff7aa8', 20, 8, 3, 3); rc('#ffd24a', 21, 9, 1, 1); }
+  }
+  if (t === 1){
+    ov('rgba(0,0,0,.25)', 16, 30, 13, 4);
+    rc('#5a3416', 12, 18, 8, 13); rc('#7a4a22', 12, 18, 3, 13);
+    ov('#1b5e26', 16, 14, 15, 13); ov('#26802f', 13, 11, 11, 9); ov('#3ea348', 11, 8, 6, 5); ov('#1b5e26', 23, 17, 6, 5);
+  } else if (t === 2){
+    ov('rgba(0,0,0,.25)', 16, 29, 14, 4);
+    ov('#6f665b', 16, 19, 14, 11); ov('#8a7f72', 15, 17, 12, 9); ov('#b0a698', 12, 13, 6, 4);
+    rc('#4e4740', 19, 19, 1, 6); rc('#4e4740', 20, 24, 4, 1);
+  } else if (t === 3){
+    rc('#2a73c9', 0, 0, T, T); rc('#2f7fd6', 0, 8, T, 8);
+    for (let i = 0; i < 3; i++) rc('rgba(255,255,255,.45)', 4 + (now/60 + i*9 + x*7) % 18, 5 + i*10, 8, 2);
+    rc('rgba(255,255,255,.12)', 0, 0, T, 2);
+  } else if (t === 4){
+    const col = loc ? '#aaa' : d.col;
+    rc('#666', 0, 3, T, T-3); rc('#2a2a2a', 3, 6, 26, 26);
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px+16, py+14, 12, Math.PI, 0); ctx.moveTo(px+4, py+14); ctx.lineTo(px+4, py+32); ctx.moveTo(px+28, py+14); ctx.lineTo(px+28, py+32); ctx.stroke();
+    ctx.globalAlpha = .3 + .12*Math.sin(now/200); ctx.fillStyle = col; ctx.fillRect(px+6, py+12, 20, 20); ctx.globalAlpha = 1;
+    rc('#888', 0, T-3, T, 3);
+  } else if (t === 5){
+    rc('#9a2a0c', 0, 0, T, T); ov('#ff6a1a', 10 + Math.sin(now/400 + x)*4, 12, 9, 6); ov('#ffb347', 22, 20 + Math.sin(now/350 + y)*3, 6, 4);
+    rc('rgba(255,220,120,.7)', 6 + (now/60 + x*9) % 20, 26, 2, 2);
+  } else if (t === 6){
+    rc('#4a4a52', 0, 0, T, T);
+    rc('#34343b', 0, 10, T, 2); rc('#34343b', 0, 21, T, 2);
+    rc('#34343b', y % 2 ? 10 : 20, 0, 2, 10); rc('#34343b', y % 2 ? 22 : 8, 12, 2, 9); rc('#34343b', 16, 23, 2, 9);
+    rc('rgba(255,255,255,.08)', 0, 0, T, 2); rc(d.col, 0, T-4, T, 4);
+  } else if (t === 9){
+    rc('#3c3c44', 0, 0, T, T); rc(d.col, 2, 2, T-4, T-4); rc('#2a2a30', 5, 5, T-10, T-10);
+    for (let i = 0; i < 3; i++) rc('#777', 8 + i*7, 5, 3, T-10);
+    rc('#777', 5, 14, T-10, 3);
+  } else if (t === 7 || t === 8){
+    if (t === 7 ? !crystals.has('forest') : !crystals.has('water')){
+      const c = t === 7 ? '79,195,247' : '255,106,42', al = 0.55 + Math.sin(now/250 + x + y)*0.15;
+      ctx.fillStyle = 'rgba(' + c + ',' + al + ')'; ctx.fillRect(px, py, T, T);
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.strokeRect(px+3, py+3, T-6, T-6);
+      ctx.beginPath(); ctx.moveTo(px+16, py+7); ctx.lineTo(px+25, py+16); ctx.lineTo(px+16, py+25); ctx.lineTo(px+7, py+16); ctx.closePath(); ctx.stroke();
+    }
+  }
+}
+
+function drawPlayer(){
+  const p = player;
+  if (p.inv > 0 && Math.floor(p.inv/4) % 2) return;
+  const x = p.x, y = p.y + HUD, f = p.moving ? Math.floor((p.anim || 0) / 5) % 2 : 0, dir = p.dir;
+  const rc = (c, a, b, w, hh) => { ctx.fillStyle = c; ctx.fillRect(x + a, y + b, w, hh); };
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x+12, y+25, 10, 4, 0, 0, 7); ctx.fill();
+  if (crystals.has('water') && p.sh > 0){
+    ctx.fillStyle = 'rgba(80,170,255,' + (0.15 + 0.03*p.sh) + ')'; ctx.beginPath(); ctx.arc(x+12, y+12, 20, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#8fd0ff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  rc('#5a3a1a', 5, 20 - f, 5, 5); rc('#5a3a1a', 14, 19 + f, 5, 5);
+  rc('#2a8f36', 4, 9, 16, 12); rc('#43c250', 4, 9, 16, 3); rc('#1f6e29', 4, 19, 16, 2);
+  rc('#7a4a1e', 4, 16, 16, 3); rc('#ffd24a', 11, 16, 3, 3);
+  rc('#f2c79a', 1, 12 + f, 4, 5); rc('#f2c79a', 19, 13 - f, 4, 5);
+  rc('#f2c79a', 6, 2, 12, 9);
+  rc('#e8c25a', 5, 2, 14, 3); rc('#e8c25a', 5, 3, 2, 7); rc('#e8c25a', 17, 3, 2, 7);
+  if (dir === 0) rc('#e8c25a', 6, 4, 12, 7);
+  else { if (dir !== 1) rc('#1a3a8a', 8, 6, 2, 3); if (dir !== 3) rc('#1a3a8a', 14, 6, 2, 3); }
+  ctx.fillStyle = '#2a8f36'; ctx.beginPath(); ctx.moveTo(x+4, y+5); ctx.lineTo(x+12, y-8); ctx.lineTo(x+20, y+5); ctx.closePath(); ctx.fill();
+  rc('#43c250', 7, -1, 4, 5);
+  if (p.atk > 1) drawSlash();
+}
+
+function drawSlash(){
+  const p = player, fire = crystals.has('fire'), R = fire ? 60 : 38, [dx, dy] = DIRS[p.dir];
+  const base = Math.atan2(dy, dx), t = Math.min(1, (8 - p.atk) / 6), a = base - Math.PI/4 + t*Math.PI/2;
+  const cx = p.x + p.s/2, cy = p.y + p.s/2 + HUD;
+  const gr = ctx.createRadialGradient(cx, cy, 8, cx, cy, R);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(1, fire ? 'rgba(255,150,40,.65)' : 'rgba(220,240,255,.55)');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, R, base - Math.PI/4, a); ctx.arc(cx, cy, R - 12, a, base - Math.PI/4, true); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+  const bl = R - 21;
+  ctx.fillStyle = '#5a3a1a'; ctx.fillRect(6, -2, 6, 4);
+  ctx.fillStyle = '#c9a227'; ctx.fillRect(3, -3, 3, 6); ctx.fillRect(12, -7, 4, 14);
+  ctx.fillStyle = fire ? (Date.now() % 200 < 100 ? '#ff7a1a' : '#ffd24a') : '#dfe8f0';
+  ctx.beginPath(); ctx.moveTo(16, -3); ctx.lineTo(16 + bl, -2); ctx.lineTo(21 + bl, 0); ctx.lineTo(16 + bl, 2); ctx.lineTo(16, 3); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(17, -1, bl - 2, 1);
+  ctx.restore();
+}
+
+function drawLight(){
+  const cx = player.x + player.s/2 - camX, cy = player.y + player.s/2 + HUD - camY;
+  const g = ctx.createRadialGradient(cx, cy, 70, cx, cy, loc ? 260 : 380);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, loc ? 'rgba(0,0,0,.6)' : 'rgba(0,10,30,.28)');
+  ctx.fillStyle = g; ctx.fillRect(0, HUD, cv.width, cv.height - HUD);
 }
 
 // ---------- Pouvoirs, boss, ennemis ----------
@@ -294,6 +400,7 @@ function bossAI(b, R){
 function drawEnemy(e){
   if (e.boss) return drawBoss(e);
   const x = e.x, y = e.y + HUD, hu = e.hurt % 4 > 1, t = Date.now()/150;
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x+12, y+23, 10, 3.5, 0, 0, 7); ctx.fill();
   const el = (a, b, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(a, b, rx, ry, 0, 0, 7); ctx.fill(); };
   if (e.kind === 'slime'){
     const sq = Math.sin(t + e.x) * 2, c = hu ? '#fff' : (e.col || '#3b6fe0');
@@ -364,6 +471,7 @@ function update(){
     }
   }
   p.kx *= 0.8; p.ky *= 0.8;
+  p.moving = !!(dx || dy); if (p.moving) p.anim = (p.anim || 0) + 1;
   if (p.inv > 0) p.inv--;
   if (p.shCd > 0 && --p.shCd === 0) p.sh = 10;
   if (p.healCd > 0) p.healCd--;
@@ -395,7 +503,7 @@ function update(){
         if (i > 0 && !crystals.has(DEFS[i-1].id)){
           p.y = (d.dy+1)*T + 4;
           say([['La porte est scellée par une magie ancienne.', 'Il faut d’abord vaincre ' + (i === 1 ? 'le gardien de la Forêt.' : 'le gardien de l’Eau.')]]);
-        } else { loc = d.id; p.x = 7.5*T; p.y = 8*T; p.dir = 0; if (!d.seen){ d.seen = true; say([d.intro]); } }
+        } else { loc = d.id; p.x = 7.5*T; p.y = 8*T; p.dir = 0; const tg = temples[loc].g; if (!crystals.has(d.id)) tg[H-1][7] = tg[H-1][8] = 9; if (!d.seen){ d.seen = true; say([d.intro, ['La porte se referme derrière toi !', 'Tu ne sortiras qu’en vainquant le gardien.']]); } }
       }
     }
     return;
@@ -437,7 +545,12 @@ function update(){
   });
   R.enemies = R.enemies.filter(e => {
     if (e.hp > 0) return true;
-    if (e.boss){ R.items.push({ x:e.x+12, y:e.y+12, s:16, type:'crystal', k:loc }); return false; }
+    if (e.boss){
+      R.items.push({ x:e.x+12, y:e.y+12, s:16, type:'crystal', k:loc });
+      R.g[H-1][7] = R.g[H-1][8] = 4; R.shots = [];
+      say([['Le gardien est vaincu !', 'La porte du temple se rouvre.']]);
+      return false;
+    }
     const roll = Math.random();
     if (roll < 0.5) R.items.push({ x:e.x+4, y:e.y+4, s:16, type:'rupee' });
     else if (roll < 0.75) R.items.push({ x:e.x+4, y:e.y+4, s:16, type:'heart' });
@@ -464,7 +577,7 @@ function update(){
 }
 
 // ---------- Dessin ----------
-function drawTile(t, x, y){
+function drawTileOld(t, x, y){
   const px = x*T, py = y*T + HUD, d = loc ? defById(loc) : DEFS.find(d => d.rx === rx && d.ry === ry);
   ctx.fillStyle = loc ? d.floor : '#5cb85c'; ctx.fillRect(px, py, T, T);
   if (t === 1){
@@ -495,7 +608,7 @@ function drawTile(t, x, y){
   }
 }
 
-function drawPlayer(){
+function drawPlayerOld(){
   const p = player;
   if (p.inv > 0 && Math.floor(p.inv/4) % 2) return;
   const x = p.x, y = p.y + HUD;
@@ -603,6 +716,7 @@ function draw(){
   R.enemies.forEach(drawEnemy);
   drawPlayer();
   ctx.restore();
+  drawLight();
   drawHUD();
 
   if (state === 'talk'){
