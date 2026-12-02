@@ -270,6 +270,7 @@ const DIRS = [[0,-1],[1,0],[0,1],[-1,0]];
 
 function say(pages){ talk = { l:pages, i:0 }; state = 'talk'; }
 
+let questRevealed = false;
 const elder = {x: 13*T+4, y: 7*T+4, s:24};
 function elderHere(){return !loc && rx===1 && ry===1;}
 function elderNear(){return elderHere() && Math.hypot(player.x-elder.x,player.y-elder.y)<48;}
@@ -279,6 +280,7 @@ function elderTalk(){
     ['Trois cristaux ouvrent le château du nord, où elle', 'est cachée. Va d’abord au Temple de la Forêt (NO).'],
     ['Puis le Temple de l’Eau (nord-est), et enfin', 'celui du Feu (sud). Bonne chance, héros !']
   ]);
+  talk.revealQuest = true;
 }
 function drawElder(){
   if(!elderHere()) return;
@@ -304,7 +306,7 @@ function reset(){
   rx = 1; ry = 1; loc = null;
   player = { x: OW/2*T - 12, y: OH/2*T - 12, s: 24, dir: 2, hp: 6, maxHp: 6, atk: 0, inv: 0, kx:0, ky:0, sh:0, shCd:0, healCd:0 };
   rupees = 0; state = 'play'; triforce = null; crystals = new Set();
-  talk = null;
+  talk = null; questRevealed = false;
   for(let y=7;y<=10;y++) for(let x=12;x<=15;x++) rooms[1][1].g[y][x]=0;
 }
 reset();
@@ -693,7 +695,7 @@ function drawBoss(e){
 // ---------- Mise à jour ----------
 function update(){
   if (state === 'talk'){
-    if (jp['Enter']){ talk.i++; if (talk.i >= talk.l.length){ talk = null; state = 'play'; } }
+    if (jp['Enter']){ talk.i++; if (talk.i >= talk.l.length){ if(talk.revealQuest) questRevealed = true; talk = null; state = 'play'; } }
     return;
   }
   if (state !== 'play'){ if (keys['Enter']) reset(); return; }
@@ -964,6 +966,17 @@ function drawHUD(){
   const px=mx+(rx*OW+(d?d.dx+.5:(player.x+player.s/2)/T))*tw;
   const py=my+(ry*OH+(d?d.dy+.5:(player.y+player.s/2)/T))*th;
   if(!loc){ctx.strokeStyle='#fff9';ctx.strokeRect(mx+(rx*OW+camX/T)*tw,my+(ry*OH+camY/T)*th,cv.width/T*tw,(cv.height-HUD)/T*th);}
+  // Balises de quête : visibles après le récit du Sage.
+  if(questRevealed){
+    const targets = crystals.size === 3 ? (state !== 'win' ? [CASTLE] : []) : DEFS.filter(d=>!crystals.has(d.id));
+    const markerColors = {forest:'#20e84c',water:'#168cff',fire:'#ff3030',castle:'#080808'};
+    for(const target of targets){
+      const x=mx+(target.rx*OW+target.dx+.5)*tw;
+      const y=my+(target.ry*OH+target.dy+.5)*th;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-5,y-7);ctx.lineTo(x,y-12);ctx.lineTo(x+5,y-7);ctx.closePath();
+      ctx.fillStyle=markerColors[target.id];ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.3;ctx.stroke();
+    }
+  }
   ctx.fillStyle='#111';ctx.fillRect(px-2,py-2,5,5);ctx.fillStyle='#fff';ctx.fillRect(px-1,py-1,3,3);
   if(loc){ctx.font='9px monospace';ctx.fillStyle='#111';ctx.fillRect(mx,my+mh-12,mw,12);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(loc==='castle'?'Dans le château':'Dans le temple',mx+mw/2,my+mh-3);}
   ctx.restore();
