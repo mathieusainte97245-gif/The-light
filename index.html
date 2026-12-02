@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Mini Zelda – Les Trois Temples</title>
+<title>Matter of Light – Les Trois Temples</title>
 <style>
   :root { box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
   html, body { height:100%; }
@@ -31,6 +31,13 @@
   #joystick { position:absolute; inset:10px; border-radius:50%; background:rgba(0,0,0,.35); border:2px solid rgba(255,255,255,.55); pointer-events:auto; touch-action:none; }
   #stick { position:absolute; left:50%; top:50%; width:58px; height:58px; margin:-29px; border-radius:50%; background:rgba(255,255,255,.45); border:2px solid #ddd; box-sizing:border-box; pointer-events:none; }
   #move-controls [hidden] { display:none !important; }
+  #start-screen { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; background:radial-gradient(ellipse,rgba(20,40,30,.82),rgba(0,0,0,.96)); text-align:center; }
+  #start-screen[hidden] { display:none; }
+  #start-screen h1 { color:#ffd76a; font-size:clamp(22px,5vw,44px); margin:0; }
+  #start-game { width:92px; height:92px; border-radius:50%; border:3px solid #ffe6a0; background:#244b36; color:white; font-size:44px; cursor:pointer; box-shadow:0 0 30px #d5b44b66; touch-action:manipulation; }
+  #start-game:focus-visible { outline:3px solid white; outline-offset:5px; }
+  body.expanded { padding:0; }
+  body.expanded .hint { display:none; }
 </style>
 </head>
 <body>
@@ -53,6 +60,11 @@
     <button id="heal" data-k="e">♥</button>
     <button class="a" data-k=" ">⚔</button>
   </div>
+</div>
+<div id="start-screen">
+  <h1>Matter of Light</h1><p>Les Trois Temples</p>
+  <button id="start-game" aria-label="Commencer à jouer">▶</button>
+  <p>Appuie pour jouer</p>
 </div>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -258,6 +270,33 @@ const DIRS = [[0,-1],[1,0],[0,1],[-1,0]];
 
 function say(pages){ talk = { l:pages, i:0 }; state = 'talk'; }
 
+const elder = {x: 13*T+4, y: 7*T+4, s:24};
+function elderHere(){return !loc && rx===1 && ry===1;}
+function elderNear(){return elderHere() && Math.hypot(player.x-elder.x,player.y-elder.y)<48;}
+function elderTalk(){
+  say([
+    ["Le royaume d’Eldoria est plongé dans l’obscurité.", 'Le sorcier Ganox a volé la Matterlight.'],
+    ['Trois cristaux ouvrent le château du nord, où elle', 'est cachée. Va d’abord au Temple de la Forêt (NO).'],
+    ['Puis le Temple de l’Eau (nord-est), et enfin', 'celui du Feu (sud). Bonne chance, héros !']
+  ]);
+}
+function drawElder(){
+  if(!elderHere()) return;
+  const x=elder.x,y=elder.y+HUD;
+  ctx.save();ctx.translate(x,y);
+  ctx.fillStyle='#283047';ctx.fillRect(3,10,18,16);
+  ctx.fillStyle='#7852a5';ctx.fillRect(5,10,14,14);
+  ctx.fillStyle='#e7b98a';ctx.fillRect(6,1,12,11);
+  ctx.fillStyle='#eee';ctx.fillRect(5,0,14,4);ctx.fillRect(7,8,10,8);
+  ctx.fillStyle='#222';ctx.fillRect(8,5,2,2);ctx.fillRect(14,5,2,2);
+  ctx.fillStyle='#9a6a32';ctx.fillRect(22,4,3,23);
+  ctx.fillStyle='#ffd76a';ctx.fillRect(21,2,5,5);
+  ctx.textAlign='center';ctx.font='bold 11px monospace';
+  ctx.fillStyle='#161822';ctx.fillRect(-53,-30,130,16);
+  ctx.fillStyle='#fff0a0';ctx.fillText(elderNear()?'Entrée / OK : parler':'!  Le sage',12,-18);
+  ctx.restore();
+}
+
 function reset(){
   rooms = [];
   for (let y = 0; y < WORLD_H; y++){ rooms.push([]); for (let x = 0; x < WORLD_W; x++) rooms[y].push(makeRoom(x,y)); }
@@ -265,11 +304,8 @@ function reset(){
   rx = 1; ry = 1; loc = null;
   player = { x: OW/2*T - 12, y: OH/2*T - 12, s: 24, dir: 2, hp: 6, maxHp: 6, atk: 0, inv: 0, kx:0, ky:0, sh:0, shCd:0, healCd:0 };
   rupees = 0; state = 'play'; triforce = null; crystals = new Set();
-  say([
-    ["Le royaume d’Eldoria est plongé dans l’obscurité.", 'Le sorcier Ganox a volé la Matterlight.'],
-    ['Trois cristaux ouvrent le château du nord, où elle', 'est cachée. Va d’abord au Temple de la Forêt (NO).'],
-    ['Puis le Temple de l’Eau (nord-est), et enfin', 'celui du Feu (sud). Bonne chance, héros !']
-  ]);
+  talk = null;
+  for(let y=7;y<=10;y++) for(let x=12;x<=15;x++) rooms[1][1].g[y][x]=0;
 }
 reset();
 
@@ -279,6 +315,7 @@ const room = () => loc ? temples[loc] : rooms[ry][rx];
 function solidAt(px, py){
   const tx = Math.floor(px / T), ty = Math.floor(py / T);
   if (tx < 0 || ty < 0 || tx >= rw() || ty >= rh()) return false;
+  if (elderHere() && px>=elder.x && px<elder.x+elder.s && py>=elder.y && py<elder.y+elder.s) return true;
   const t = room().g[ty][tx];
   if (t === 7) return !crystals.has('forest');
   if (t === 8) return !crystals.has('water');
@@ -660,6 +697,7 @@ function update(){
     return;
   }
   if (state !== 'play'){ if (keys['Enter']) reset(); return; }
+  if (jp['Enter'] && elderNear()){ elderTalk(); return; }
   const p = player;
 
   let dx = 0, dy = 0;
@@ -950,6 +988,7 @@ function draw(){
   if(bs && bs.kind==='ganox'){ctx.fillStyle='#fff';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText(bs.phase===1?'GANOX — Sorcier noir':'GANOX — Seigneur des ténèbres',256,HUD+28);ctx.textAlign='left';}
   if (triforce && loc === 'castle') drawTriforce(triforce);
   R.enemies.forEach(drawEnemy);
+  drawElder();
   drawPlayer();
   ctx.restore();
   drawLight();
@@ -1038,18 +1077,46 @@ document.getElementById('ok').addEventListener('pointerdown', e => { e.preventDe
 cv.addEventListener('pointerdown', () => { if (state !== 'play') tapEnter(); });
 
 // Vitesse fixe : 60 mises à jour par seconde, quel que soit l’écran (60, 90, 120 Hz…)
-// Plein écran : le jeu occupe toute la fenêtre en gardant ses proportions
-function fit(){ const s = Math.min(innerWidth/512, innerHeight/400); cv.style.width = 512*s + 'px'; cv.style.height = 400*s + 'px'; }
-addEventListener('resize', fit); fit();
-document.getElementById('fs').addEventListener('click', () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+// Plein écran : toute la surface disponible, sans bandes noires.
+let expanded = false, started = false;
+const fsButton = document.getElementById('fs');
+function fit(){
+  const w = innerWidth, h = innerHeight;
+  const scale = Math.min(w/512,h/400);
+  cv.style.width = (expanded ? w : 512*scale) + 'px';
+  cv.style.height = (expanded ? h : 400*scale) + 'px';
+  document.body.classList.toggle('expanded',expanded);
+  fsButton.setAttribute('aria-pressed',String(expanded));
+  fsButton.title = expanded ? 'Quitter le plein écran' : 'Plein écran';
+}
+addEventListener('resize',fit); fit();
+let nativeFullscreen = false;
+document.addEventListener('fullscreenchange',()=>{
+  if(document.fullscreenElement){ nativeFullscreen=true; expanded=true; }
+  else if(nativeFullscreen){ nativeFullscreen=false; expanded=false; }
+  fit();
+});
+fsButton.addEventListener('click',async()=>{
+  expanded = !expanded; fit();
+  try {
+    if(!expanded && document.fullscreenElement) await document.exitFullscreen();
+    else if(expanded && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+  } catch (_) { /* Le mode agrandi CSS reste disponible sur mobile. */ }
 });
 let last = performance.now(), acc = 0;
+document.getElementById('start-game').addEventListener('click',()=>{
+  keys={}; jp={}; releaseStick();
+  document.getElementById('start-screen').hidden=true;
+  started=true; last=performance.now(); acc=0;
+  document.activeElement.blur();
+});
 function loop(now){
-  acc += Math.min(now - last, 100); last = now;
-  while (acc >= 1000/60){ update(); jp = {}; acc -= 1000/60; }
-  draw();
+  if(started){
+    acc += Math.min(now-last,100);
+    while(acc >= 1000/60){ update(); jp={}; acc -= 1000/60; }
+    draw();
+  }
+  last=now;
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
