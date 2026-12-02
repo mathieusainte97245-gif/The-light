@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Matter of Light – Les Trois Temples</title>
+<title>Matter of Light – Les Trois Donjons</title>
 <style>
   :root { box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
   html, body { height:100%; }
@@ -38,12 +38,19 @@
   #start-game:focus-visible { outline:3px solid white; outline-offset:5px; }
   body.expanded { padding:0; }
   body.expanded .hint { display:none; }
+#extras{position:fixed;top:8px;left:8px;z-index:6;display:flex;gap:5px} #extras button,#panel button,#panel select{background:#24352e;color:#fff;border:1px solid #d6bd76;border-radius:7px;padding:8px;font:14px monospace;cursor:pointer} #panel{position:fixed;inset:0;z-index:15;background:#101b19ed;display:grid;place-items:center} #panel[hidden]{display:none} #panel>div{max-width:90vw;max-height:90vh;overflow:auto;text-align:center;padding:18px;border:1px solid #d6bd76;border-radius:12px;background:#172521} #panel canvas{max-width:85vw;max-height:55vh;object-fit:contain} #panel p{margin:12px 0} #extras[hidden]{display:none} @media(pointer:coarse){#act{gap:5px} #act button{max-height:48px} #act .a{max-height:64px}}
+
+.hint, body.expanded .hint {display:block;position:fixed;bottom:0;left:0;right:0;z-index:8;background:#101827;color:#e4edf9;opacity:1;padding:5px 8px calc(5px + env(safe-area-inset-bottom,0px));font:clamp(11px,1.3vw,14px)/1.35 monospace;box-sizing:border-box;}
+@media(pointer:coarse){#pad{bottom:calc(68px + env(safe-area-inset-bottom,0px))}.hint{font-size:11px}}
+#start-screen{background:radial-gradient(ellipse at 50% 40%,#253956,#101526 55%,#080b14);}
+#start-screen h1{letter-spacing:.08em;text-shadow:0 0 24px #e6ba68;}
+#start-game{background:#263e60;} #extras button,#panel button,#panel select{background:#23334c;} #panel{background:#0d1524ed;} #panel>div{background:#172338;}
 </style>
 </head>
 <body>
 <canvas id="c" width="512" height="400"></canvas>
 <button id="fs" title="Plein écran">⛶</button>
-<p class="hint">Flèches / ZQSD : bouger — Espace : épée — Entrée : dialogue / recommencer</p>
+<p class="hint">Flèches / ZQSD / WASD : bouger · Espace : attaque (maintenir puis relâcher : charge) · Entrée : parler / OK · R : roulade · E : soin · P : potion · M : carte · I : sac · L : ténèbres · Échap : pause · ⛶ : plein écran · ⌄ : joystick</p>
 <div id="pad">
   <div id="move-controls">
   <button id="move-toggle" aria-label="Activer le joystick" aria-pressed="false">⌄</button>
@@ -56,29 +63,29 @@
   </div>
   </div>
   <div id="act">
-    <button id="ok">OK</button>
+    <button id="ok">OK</button><button data-k="r">↝</button><button data-k="p">Potion</button>
     <button id="heal" data-k="e">♥</button>
     <button class="a" data-k=" ">⚔</button>
   </div>
 </div>
-<div id="start-screen">
-  <h1>Matter of Light</h1><p>Les Trois Temples</p>
+<div id="extras" hidden><button id="pauseBtn">Ⅱ</button><button id="mapBtn">Carte</button><button id="bagBtn">Sac</button><button id="shadowBtn">☀</button></div><div id="panel" hidden><div id="panelBody"></div></div><div id="start-screen">
+  <h1>Matter of Light</h1><p>Les mémoires d’Eldoria · Édition 3.0</p>
   <button id="start-game" aria-label="Commencer à jouer">▶</button>
-  <p>Appuie pour jouer</p>
+  <p>Appuie pour jouer</p><button id="continueBtn" hidden>Continuer la partie</button>
 </div>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const T = 32, W = 16, H = 11, HUD = 48;
 const WORLD_W = 3, WORLD_H = 3;
 
-// ---------- Les trois temples ----------
+// ---------- Les trois donjons ----------
 const DEFS = [
   { id:'forest', rx:0, ry:0, dx:5,  dy:5, cn:"Cristal de la Forêt", col:'#2e9d3a', floor:'#2f5d34', obs:1, mc:'#6bbf3a',
-    intro:["Temple de la Forêt.", "Les arbres murmurent… un crapaud géant veille."] },
+    intro:["Donjon de la Forêt.", "Les arbres murmurent… un crapaud géant veille."] },
   { id:'water',  rx:2, ry:0, dx:22, dy:5, cn:"Cristal de l’Eau",   col:'#2f7fd6', floor:'#35557a', obs:3, mc:'#4fc3f7',
-    intro:["Temple de l’Eau.", "Le sol ruisselle. Un poisson géant rôde."] },
+    intro:["Donjon de l’Eau.", "Le sol ruisselle. Un poisson géant rôde."] },
   { id:'fire',   rx:1, ry:2, dx:6,  dy:5, cn:"Cristal du Feu",     col:'#e8481c', floor:'#4a2420', obs:5, mc:'#ff8a3d',
-    intro:["Temple du Feu.", "La lave bouillonne. Un lézard géant attend."] }
+    intro:["Donjon du Feu.", "La lave bouillonne. Un lézard géant attend."] }
 ];
 const CASTLE = { id:'castle', rx:1, ry:0, dx:13, dy:5, col:'#ffd24a', floor:'#3a3350' };
 const defById = id => id === 'castle' ? CASTLE : DEFS.find(d => d.id === id);
@@ -87,7 +94,7 @@ const defById = id => id === 'castle' ? CASTLE : DEFS.find(d => d.id === id);
 function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 
 // ---------- Génération des salles ----------
-// 0 herbe, 1 arbre, 2 rocher, 3 eau, 4 porte de temple, 5 lave, 6 mur de pierre
+// 0 herbe, 1 arbre, 2 rocher, 3 eau, 4 porte de donjon, 5 lave, 6 mur de pierre
 function makeRoomOld(rx, ry){
   const r = rng(rx * 97 + ry * 31 + 7);
   const g = [];
@@ -108,7 +115,7 @@ function makeRoomOld(rx, ry){
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) g[d.dy+j][d.dx+i] = 0;
     g[d.dy][d.dx] = 4;
   }
-  // Sceaux magiques : ils bloquent tous les chemins vers un temple tant que le précédent n’est pas terminé
+  // Sceaux magiques : ils bloquent tous les chemins vers un donjon tant que le précédent n’est pas terminé
   if (rx === 1 && ry === 0) g[5][W-1] = 7;
   if (rx === 2 && ry === 1) g[0][7] = g[0][8] = 7;
   if (rx === 1 && ry === 1) g[H-1][7] = g[H-1][8] = 8;
@@ -265,7 +272,7 @@ function makeTemple(d){
 }
 
 // ---------- État du jeu ----------
-let rooms, temples, rx, ry, loc, player, rupees, state, triforce, crystals, talk, keys = {}, jp = {};
+let rooms, donjons, rx, ry, loc, player, rupees, state, lightCore, crystals, talk, keys = {}, jp = {};
 const DIRS = [[0,-1],[1,0],[0,1],[-1,0]];
 
 function say(pages){ talk = { l:pages, i:0 }; state = 'talk'; }
@@ -275,11 +282,18 @@ const elder = {x: 13*T+4, y: 7*T+4, s:24};
 function elderHere(){return !loc && rx===1 && ry===1;}
 function elderNear(){return elderHere() && Math.hypot(player.x-elder.x,player.y-elder.y)<48;}
 function elderTalk(){
-  say([
-    ["Le royaume d’Eldoria est plongé dans l’obscurité.", 'Le sorcier Ganox a volé la Matterlight.'],
-    ['Trois cristaux ouvrent le château du nord, où elle', 'est cachée. Va d’abord au Temple de la Forêt (NO).'],
-    ['Puis le Temple de l’Eau (nord-est), et enfin', 'celui du Feu (sud). Bonne chance, héros !']
-  ]);
+  const pages = [
+    ['Le Sage : Jadis, Eldoria ne craignait pas la nuit.', 'La Matterlight préservait le cycle des saisons.'],
+    ['Ganox en était le gardien. Lors du grand hiver,', 'il perdit sa famille malgré toute sa lumière.'],
+    ['Il voulut alors abolir la mort et le temps.', 'Il arracha la Matterlight à son sanctuaire.'],
+    ['Depuis, les ombres dévorent nos souvenirs.', 'Bientôt, nous oublierons même nos propres noms.'],
+    ['Trois cristaux gardent la mémoire du royaume.', 'Ils peuvent rouvrir le château de Ganox.']
+  ];
+  if(!crystals.has('forest')) pages.push(['Cherche le Donjon de la Forêt, au nord-ouest.', 'Que la mémoire des anciens guide tes pas.']);
+  else if(!crystals.has('water')) pages.push(['La Forêt se souvient de nouveau.', 'Le Donjon de l’Eau t’attend au nord-est.']);
+  else if(!crystals.has('fire')) pages.push(['Les eaux ont retrouvé leur mémoire.', 'Le dernier cristal repose au sud, dans le Feu.']);
+  else pages.push(['Le château du nord est désormais accessible.', 'Ne laisse pas la douleur de Ganox devenir la tienne.']);
+  say(pages);
   talk.revealQuest = true;
 }
 function drawElder(){
@@ -302,16 +316,16 @@ function drawElder(){
 function reset(){
   rooms = [];
   for (let y = 0; y < WORLD_H; y++){ rooms.push([]); for (let x = 0; x < WORLD_W; x++) rooms[y].push(makeRoom(x,y)); }
-  temples = {}; DEFS.forEach(d => { temples[d.id] = makeTemple(d); d.seen = false; }); temples.castle = makeCastle();
+  donjons = {}; DEFS.forEach(d => { donjons[d.id] = makeTemple(d); d.seen = false; }); donjons.castle = makeCastle();
   rx = 1; ry = 1; loc = null;
   player = { x: OW/2*T - 12, y: OH/2*T - 12, s: 24, dir: 2, hp: 6, maxHp: 6, atk: 0, inv: 0, kx:0, ky:0, sh:0, shCd:0, healCd:0 };
-  rupees = 0; state = 'play'; triforce = null; crystals = new Set();
-  talk = null; questRevealed = false;
+  rupees = 0; state = 'play'; lightCore = null; crystals = new Set();
+  talk = null; questRevealed = false; if(typeof resetExtras === "function" && window.extraReady) resetExtras();
   for(let y=7;y<=10;y++) for(let x=12;x<=15;x++) rooms[1][1].g[y][x]=0;
 }
 reset();
 
-const room = () => loc ? temples[loc] : rooms[ry][rx];
+const room = () => loc ? donjons[loc] : rooms[ry][rx];
 
 // ---------- Collisions ----------
 function solidAt(px, py){
@@ -344,12 +358,12 @@ function swordBox(){
 
 // ---------- Coup d’épée en arc (±45° devant le joueur) ----------
 function inArc(e){
-  const p = player, R = crystals.has('fire') ? 60 : 38, [dx, dy] = DIRS[p.dir];
+  const p = player, R = p.charged ? 90 : crystals.has('fire') ? 60 : 38, [dx, dy] = DIRS[p.dir];
   const ex = e.x + e.s/2 - (p.x + p.s/2), ey = e.y + e.s/2 - (p.y + p.s/2), dist = Math.hypot(ex, ey) || 1;
   if (dist > R + e.s/2) return false;
   let diff = Math.abs(Math.atan2(ey, ex) - Math.atan2(dy, dx));
   if (diff > Math.PI) diff = 2*Math.PI - diff;
-  return diff <= Math.PI/4 + Math.asin(Math.min(1, (e.s/2) / dist));
+  return diff <= (p.charged ? Math.PI : Math.PI/4) + Math.asin(Math.min(1, (e.s/2) / dist));
 }
 
 function drawSlashOld(){
@@ -381,7 +395,7 @@ function drawTile(t, x, y){
     if (h < .1) rc('rgba(255,255,255,.08)', 10, 10, 12, 12);
     if (loc === 'castle' && (x === 7 || x === 8) && t === 0){ rc('#8a1c2a', 0, 0, T, T); rc('#c9a227', x === 7 ? 0 : T-2, 0, 2, T); }
   } else {
-    rc((x + y) % 2 ? '#5ab85a' : '#5cbc5c', 0, 0, T, T);
+    rc((x + y) % 2 ? '#679b85' : '#6da18b', 0, 0, T, T);
     if (h < .45){ const o = (h*40) % 18; rc('#47a047', 4+o, 10, 2, 5); rc('#47a047', 7+o, 7, 2, 8); rc('#47a047', 10+o, 10, 2, 5); }
     if (h > .9){ rc('#fff', 10, 12, 3, 3); rc('#ffd24a', 11, 13, 1, 1); rc('#fff', 20, 22, 3, 3); }
     else if (h > .84){ rc('#ff7aa8', 20, 8, 3, 3); rc('#ffd24a', 21, 9, 1, 1); }
@@ -478,20 +492,21 @@ function drawPlayer(){
     ctx.strokeStyle = '#8fd0ff'; ctx.lineWidth = 2; ctx.stroke();
   }
   rc('#5a3a1a', 5, 20 - f, 5, 5); rc('#5a3a1a', 14, 19 + f, 5, 5);
-  rc('#2a8f36', 4, 9, 16, 12); rc('#43c250', 4, 9, 16, 3); rc('#1f6e29', 4, 19, 16, 2);
+  rc('#273e68', 4, 9, 16, 12); rc('#91dbe8', 4, 9, 16, 3); rc('#18273e', 4, 19, 16, 2); rc('#e8b65b',10,11,4,5);
   rc('#7a4a1e', 4, 16, 16, 3); rc('#ffd24a', 11, 16, 3, 3);
   rc('#f2c79a', 1, 12 + f, 4, 5); rc('#f2c79a', 19, 13 - f, 4, 5);
   rc('#f2c79a', 6, 2, 12, 9);
   rc('#e8c25a', 5, 2, 14, 3); rc('#e8c25a', 5, 3, 2, 7); rc('#e8c25a', 17, 3, 2, 7);
   if (dir === 0) rc('#e8c25a', 6, 4, 12, 7);
   else { if (dir !== 1) rc('#1a3a8a', 8, 6, 2, 3); if (dir !== 3) rc('#1a3a8a', 14, 6, 2, 3); }
-  ctx.fillStyle = '#2a8f36'; ctx.beginPath(); ctx.moveTo(x+4, y+5); ctx.lineTo(x+12, y-8); ctx.lineTo(x+20, y+5); ctx.closePath(); ctx.fill();
-  rc('#43c250', 7, -1, 4, 5);
+  rc('#263249',4,-1,16,5); rc('#a4c9d8',5,-3,14,3); rc('#f2c56b',10,-4,4,4);
+  if(charge>0){ctx.strokeStyle=charge>=35?'#fff2a1':'#70e5ff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x+12,y+12,21, -Math.PI/2,-Math.PI/2+Math.PI*2*charge/35);ctx.stroke();ctx.fillStyle='#182234';ctx.fillRect(x-14,y-20,52,5);ctx.fillStyle='#ffe18a';ctx.fillRect(x-14,y-20,52*charge/35,5);}
   if (p.atk > 1) drawSlash();
 }
 
 function drawSlash(){
-  const p = player, fire = crystals.has('fire'), R = fire ? 60 : 38, [dx, dy] = DIRS[p.dir];
+  const p = player, fire = crystals.has('fire'), R = p.charged ? 90 : fire ? 60 : 38, [dx, dy] = DIRS[p.dir];
+  if(p.charged){ctx.save();ctx.strokeStyle='#fff0a0';ctx.shadowColor='#65dfff';ctx.shadowBlur=14;ctx.lineWidth=7;ctx.beginPath();ctx.arc(p.x+12,p.y+12+HUD,25+65*(12-p.atk)/11,0,Math.PI*2);ctx.stroke();ctx.restore();return;}
   const base = Math.atan2(dy, dx), t = Math.min(1, (8 - p.atk) / 6), a = base - Math.PI/4 + t*Math.PI/2;
   const cx = p.x + p.s/2, cy = p.y + p.s/2 + HUD;
   const gr = ctx.createRadialGradient(cx, cy, 8, cx, cy, R);
@@ -519,7 +534,7 @@ function drawSlash(){
   ctx.restore();
 }
 
-function drawTriforce(t){
+function drawLightCore(t){
   const now = Date.now(), cx = t.x + 14, cy = t.y + HUD + 12 + Math.sin(now/300)*3;
   ctx.fillStyle = '#6c6c78'; ctx.fillRect(cx - 14, cy + 20, 28, 8); ctx.fillStyle = '#8d8d9c'; ctx.fillRect(cx - 10, cy + 14, 20, 8);
   const gr = ctx.createRadialGradient(cx, cy, 2, cx, cy, 36);
@@ -549,8 +564,8 @@ function hurtPlayer(fx, fy){
   const ddx = p.x + p.s/2 - fx, ddy = p.y + p.s/2 - fy, d = Math.hypot(ddx, ddy) || 1;
   p.kx = ddx/d*6; p.ky = ddy/d*6;
   if (crystals.has('water') && p.sh > 0){ p.sh--; p.inv = 30; if (p.sh === 0) p.shCd = 600; return; }
-  p.hp--; p.inv = 60;
-  if (p.hp <= 0) state = 'over';
+  p.hp = Math.max(0,p.hp-(difficulty==='hard'?2:1)); impact(p,'−'); p.inv = difficulty==='easy'?110:60;
+  tone(110,.12); if (p.hp <= 0) state = 'over';
 }
 
 function ganoxAI(b,R){
@@ -695,10 +710,12 @@ function drawBoss(e){
 // ---------- Mise à jour ----------
 function update(){
   if (state === 'talk'){
-    if (jp['Enter']){ talk.i++; if (talk.i >= talk.l.length){ if(talk.revealQuest) questRevealed = true; talk = null; state = 'play'; } }
+    charge=0;
+    if (jp['Enter']){ talk.i++; if (talk.i >= talk.l.length){ if(talk.revealQuest) {questRevealed = true; saveGame(true);} talk = null; state = 'play'; } }
     return;
   }
-  if (state !== 'play'){ if (keys['Enter']) reset(); return; }
+  if (state !== 'play'){ if (jp['Enter']) { if(state==='over') retryCheckpoint(); else reset(); } return; }
+  if (extraUpdate()) return;
   if (jp['Enter'] && elderNear()){ elderTalk(); return; }
   const p = player;
 
@@ -707,14 +724,14 @@ function update(){
   else if (keys['ArrowDown'] || keys['s'])          { dy = 1;  p.dir = 2; }
   else if (keys['ArrowLeft'] || keys['q'] || keys['a']) { dx = -1; p.dir = 3; }
   else if (keys['ArrowRight'] || keys['d'])         { dx = 1;  p.dir = 1; }
-  if (p.atk > 0){ dx = dy = 0; p.atk--; }
-  moveEntity(p, dx * 2.5 + p.kx, dy * 2.5 + p.ky);
+  if (p.atk > 0){ dx *= .45; dy *= .45; p.atk--; }
+  if(p.roll>0){p.roll--; const v=DIRS[p.dir]; moveEntity(p,v[0]*5.5,v[1]*5.5);} else moveEntity(p, dx * 2.5 + p.kx, dy * 2.5 + p.ky);
   if ((dx || dy) && !p.sealCd && !loc){
     const q = room().g[Math.floor((p.y + p.s/2 + dy*18) / T)];
     const tt = q && q[Math.floor((p.x + p.s/2 + dx*18) / T)];
     if ((tt === 7 && !crystals.has('forest')) || (tt === 8 && !crystals.has('water')) || (tt === 11 && crystals.size < 3)){
       p.sealCd = 240;
-      say([tt === 11 ? ['Les portes du château sont scellées.', 'Rassemble les trois cristaux des temples.'] : tt === 7 ? ['Un sceau d’eau bloque le passage.', 'Vaincs d’abord le gardien de la Forêt.'] : ['Un sceau de feu bloque le passage.', 'Vaincs d’abord le gardien de l’Eau.']]);
+      say([tt === 11 ? ['Les portes du château sont scellées.', 'Rassemble les trois cristaux des donjons.'] : tt === 7 ? ['Un sceau d’eau bloque le passage.', 'Vaincs d’abord le gardien de la Forêt.'] : ['Un sceau de feu bloque le passage.', 'Vaincs d’abord le gardien de l’Eau.']]);
     }
   }
   p.kx *= 0.8; p.ky *= 0.8;
@@ -725,8 +742,7 @@ function update(){
   if (p.sealCd > 0) p.sealCd--;
   if (jp['e'] && crystals.has('forest') && p.healCd === 0){ p.hp = p.maxHp; p.healCd = 1800; }
 
-  if (keys[' '] && p.atk === 0 && !p.swordHeld){ p.atk = 8; p.swordHeld = true; }
-  if (!keys[' ']) p.swordHeld = false;
+  
 
   if (!loc){
     if (p.x < -4 && rx > 0)                    { rx--; p.x = OW*T - p.s - 2; }
@@ -735,16 +751,18 @@ function update(){
     if (p.y > OH*T - p.s + 4 && ry < WORLD_H-1) { ry++; p.y = 2; }
   }
 
+  if(!loc){if(rx===0)p.x=Math.max(0,p.x);if(rx===WORLD_W-1)p.x=Math.min(OW*T-p.s,p.x);if(ry===0)p.y=Math.max(0,p.y);if(ry===WORLD_H-1)p.y=Math.min(OH*T-p.s,p.y);}
   const R = room();
 
-  // Portes de temple
+  // Portes de donjon
   const tcx = Math.floor((p.x + p.s/2) / T), tcy = Math.floor((p.y + p.s/2) / T);
   if (!loc && R.g[tcy] && R.g[tcy][tcx] === 11 && crystals.size === 3){
     loc = 'castle'; p.x = 7.5*T; p.y = 8*T; p.dir = 0;
-    if(R && temples.castle.enemies.length){ temples.castle.g[H-1][7]=temples.castle.g[H-1][8]=9; say([['Ganox : Tu ne prendras jamais la Matterlight !', 'Esquive mes éclairs et mes boules obscures !']]); }
+    if(R && donjons.castle.enemies.length){ donjons.castle.g[H-1][7]=donjons.castle.g[H-1][8]=9; say([['Ganox : Ainsi, les anciens ont choisi leur héritier.', 'Le Sage t’a-t-il raconté ce que nous avons perdu ?'],['Je suppliais la lumière de sauver les miens.', 'Elle brillait encore quand ils se sont éteints.'],['Je voulais un monde où personne ne disparaît.', 'Pourquoi viens-tu me reprendre cet espoir ?'],['Eldoria me croit cruel. Elle ignore ma promesse.', 'Je ne laisserai plus le temps nous arracher les nôtres.']]); }
     return;
   }
   if (R.g[tcy] && R.g[tcy][tcx] === 4){
+    if(!loc){const d=DEFS.find(d=>d.rx===rx&&d.ry===ry); if(d && !crystals.has(d.id) && !trials[d.id] && (DEFS.indexOf(d)===0 || crystals.has(DEFS[DEFS.indexOf(d)-1].id))){p.y=(d.dy+1)*T+4; beginTrial(d); return;}}
     if (loc){
       const d = defById(loc); loc = null; rx = d.rx; ry = d.ry;
       p.x = d.dx*T + 4; p.y = (d.dy+1)*T + 4;
@@ -755,7 +773,7 @@ function update(){
         if (i > 0 && !crystals.has(DEFS[i-1].id)){
           p.y = (d.dy+1)*T + 4;
           say([['La porte est scellée par une magie ancienne.', 'Il faut d’abord vaincre ' + (i === 1 ? 'le gardien de la Forêt.' : 'le gardien de l’Eau.')]]);
-        } else { loc = d.id; p.x = 7.5*T; p.y = 8*T; p.dir = 0; const tg = temples[loc].g; if (!crystals.has(d.id)) tg[H-1][7] = tg[H-1][8] = 9; if (!d.seen){ d.seen = true; say([d.intro, ['La porte se referme derrière toi !', 'Tu ne sortiras qu’en vainquant le gardien.']]); } }
+        } else { loc = d.id; p.x = 7.5*T; p.y = 8*T; p.dir = 0; const tg = donjons[loc].g; if (crystals.has(d.id)){ const cleared=donjons[d.id]; cleared.enemies=[]; cleared.items=[]; cleared.shots=[]; cleared.bolts=[]; tg[H-1][7]=tg[H-1][8]=4; d.seen=true; } else if (donjons[d.id].enemies.length){ tg[H-1][7]=tg[H-1][8]=9; if (!d.seen){ d.seen=true; say([d.intro, ['La porte se referme derrière toi !', 'Tu ne sortiras qu’en vainquant le gardien.']]); } } }
       }
     }
     return;
@@ -784,7 +802,7 @@ function update(){
     e.x = Math.max(0, Math.min(rw()*T - e.s, e.x)); e.y = Math.max(0, Math.min(rh()*T - e.s, e.y));
 
     if (sb && e.hurt === 0 && inArc(e)){
-      e.hp -= crystals.has('fire') ? 2 : 1; e.hurt = 15;
+      const damage=(crystals.has('fire') ? 2 : 1)+(p.charged?2:0); e.hp -= damage; e.hurt = 15; impact(e,damage); tone(p.charged?180:290,.07);
       const [kx, ky] = DIRS[p.dir];
       if(e.kind!=='ganox') moveEntity(e, kx*(e.boss?6:16), ky*(e.boss?6:16));
     }
@@ -800,14 +818,14 @@ function update(){
     if (e.hp > 0) return true;
     if(e.kind==='ganox'){
       R.shots=[]; R.bolts=[];
-      if(e.phase===1){e.phase=2;e.hp=e.max=36;e.pt=0;e.hurt=150;e.transform=150;e.lightningCount=0;e.pendingTeleport=false;e.teleport=0; say([['Ganox : Ma vraie forme se révèle !','GAN OX — Seigneur des ténèbres'.replace('GAN OX','GANOX')],['Sa vie est entièrement restaurée !','Attention aux pluies d’éclairs !']]);return true;}
-      triforce={x:7.5*T-14,y:2*T,s:28}; R.g[H-1][7]=R.g[H-1][8]=4;
-      say([['Ganox est vaincu pour toujours !','Récupère la Matterlight pour sauver Eldoria.']]);return false;
+      if(e.phase===1){p.hp=p.maxHp; e.phase=2;e.hp=e.max=36;e.pt=0;e.hurt=150;e.transform=150;e.lightningCount=0;e.pendingTeleport=false;e.teleport=0; say([['Ganox : Leurs voix… je ne les entends plus.', 'Même leurs visages commencent à disparaître.'],['Tout ce que je voulais préserver me quitte.', 'Non… je refuse de les oublier !']]);return true;}
+      lightCore={x:7.5*T-14,y:2*T,s:28}; R.g[H-1][7]=R.g[H-1][8]=4;
+      say([['Ganox : Je voulais retenir ceux que j’aimais.', 'Et j’ai condamné ceux qui vivaient encore.'],['Je comprends enfin… aimer, ce n’est pas retenir.', 'Que leurs souvenirs vivent dans un monde libre.'],['Pardonne-moi, Eldoria. Que revienne le matin.', 'La Matterlight appartient à ceux qui vivent.']]);return false;
     }
     if (e.boss){
-      R.items.push({ x:e.x+12, y:e.y+12, s:16, type:'crystal', k:loc });
-      R.g[H-1][7] = R.g[H-1][8] = 4; R.shots = [];
-      say([['Le gardien est vaincu !', 'La porte du temple se rouvre.']]);
+      let cx=e.x+12,cy=e.y+12;if(blocked(cx,cy,16)){cx=7*T+8;cy=5*T+8;}R.items.push({ x:cx, y:cy, s:16, type:'crystal', k:loc });
+      R.g[H-1][7] = R.g[H-1][8] = 9; R.shots = []; R.bolts=[];
+      say([['Le gardien retrouve enfin le repos.', 'Le cristal libéré porte un souvenir ancien.']]);
       return false;
     }
     const roll = Math.random();
@@ -822,17 +840,22 @@ function update(){
     if (it.type === 'heart') p.hp = Math.min(p.maxHp, p.hp + 2);
     if (it.type === 'crystal'){
       const d = defById(it.k); crystals.add(d.id);
-      const pages = [['Tu obtiens le ' + d.cn + ' !', crystals.size + '/3 cristaux réunis.'], POWERS[d.id]];
-      if (d.id === 'forest') p.hp = p.maxHp;
+      const memories={forest:['Souvenir : Ganox plantait un arbre avec sa fille.', 'Il lui promettait de voir fleurir chaque printemps.'],water:['Souvenir : Le grand hiver emporta les siens.', 'Ganox implora la Matterlight, mais en vain.'],fire:['Souvenir : Ganox brisa le pacte des gardiens.', 'En voulant arrêter le temps, il libéra les ombres.']};
+      const pages = [['Tu obtiens le ' + d.cn + ' !', crystals.size + '/3 cristaux réunis.'], memories[d.id], POWERS[d.id]];
+      p.hp = p.maxHp;
+      trials[d.id] = true;
+      R.enemies = []; R.shots = []; R.bolts = [];
+      R.g[H-1][7] = R.g[H-1][8] = 4;
+      pages.push(['La lumière du cristal restaure toute ta vie !', 'Le donjon est désormais libéré.']);
       if (d.id === 'water'){ p.sh = 10; p.shCd = 0; }
       if (crystals.size === 3) pages.push(["Les trois cristaux s’illuminent !", 'Les portes du château, au nord, s’ouvrent !']);
-      say(pages);
+      say(pages); saveGame(true); tone(740,.25);
     }
     return false;
   });
 
 
-  if (triforce && loc === 'castle' && overlap(p, triforce)) state = 'win';
+  if (lightCore && loc === 'castle' && overlap(p, lightCore)){ state = 'win'; shadow=false; tone(880,.6); saveGame(true); }
 }
 
 // ---------- Dessin ----------
@@ -918,7 +941,7 @@ function drawCrystal(x, y, col){
 function drawItem(it){
   const x = it.x, y = it.y + HUD;
   if (it.type === 'rupee'){
-    ctx.fillStyle = '#2ee86b';
+    ctx.fillStyle = '#e9bc72';
     ctx.beginPath(); ctx.moveTo(x+8, y); ctx.lineTo(x+15, y+8); ctx.lineTo(x+8, y+16); ctx.lineTo(x+1, y+8); ctx.fill();
   } else if (it.type === 'crystal'){
     ctx.shadowColor = defById(it.k).col; ctx.shadowBlur = 12;
@@ -926,7 +949,7 @@ function drawItem(it){
   } else drawHeart(x+1, y+2, 2);
 }
 
-function drawTriforceOld(t){
+function drawLightCoreOld(t){
   const x = t.x, y = t.y + HUD, s = 14, glow = Math.sin(Date.now()/200)*3;
   ctx.fillStyle = '#ffd700';
   const tri = (a, b) => { ctx.beginPath(); ctx.moveTo(a+s/2, b); ctx.lineTo(a+s, b+s); ctx.lineTo(a, b+s); ctx.fill(); };
@@ -941,7 +964,7 @@ function drawHUD(){
     const v = Math.max(0, Math.min(2, player.hp - i*2));
     drawHeart(12 + i*20, 10, v);
   }
-  ctx.fillStyle = '#2ee86b'; ctx.font = '14px monospace';
+  ctx.fillStyle = '#e9bc72'; ctx.font = '14px monospace';
   ctx.fillText('◆ x ' + rupees, 12, 40);
   DEFS.forEach((d, i) => drawCrystal(150 + i*24, 26, crystals.has(d.id) ? d.col : '#444'));
   ctx.font = '11px monospace'; ctx.fillStyle = '#9f9';
@@ -968,7 +991,7 @@ function drawHUD(){
   if(!loc){ctx.strokeStyle='#fff9';ctx.strokeRect(mx+(rx*OW+camX/T)*tw,my+(ry*OH+camY/T)*th,cv.width/T*tw,(cv.height-HUD)/T*th);}
   // Balises de quête : visibles après le récit du Sage.
   if(questRevealed){
-    const targets = crystals.size === 3 ? (state !== 'win' ? [CASTLE] : []) : DEFS.filter(d=>!crystals.has(d.id));
+    const targets = crystals.size === 3 ? (state !== 'win' ? [CASTLE] : []) : DEFS.filter(d=>!crystals.has(d.id)).slice(0,1);
     const markerColors = {forest:'#20e84c',water:'#168cff',fire:'#ff3030',castle:'#080808'};
     for(const target of targets){
       const x=mx+(target.rx*OW+target.dx+.5)*tw;
@@ -978,7 +1001,7 @@ function drawHUD(){
     }
   }
   ctx.fillStyle='#111';ctx.fillRect(px-2,py-2,5,5);ctx.fillStyle='#fff';ctx.fillRect(px-1,py-1,3,3);
-  if(loc){ctx.font='9px monospace';ctx.fillStyle='#111';ctx.fillRect(mx,my+mh-12,mw,12);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(loc==='castle'?'Dans le château':'Dans le temple',mx+mw/2,my+mh-3);}
+  if(loc){ctx.font='9px monospace';ctx.fillStyle='#111';ctx.fillRect(mx,my+mh-12,mw,12);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(loc==='castle'?'Dans le château':'Dans le donjon',mx+mw/2,my+mh-3);}
   ctx.restore();
 
 }
@@ -999,13 +1022,13 @@ function draw(){
   const bs = R.enemies.find(e => e.boss);
   if (bs){ ctx.fillStyle = '#000'; ctx.fillRect(156, HUD+6, 200, 9); ctx.fillStyle = defById(loc).col; ctx.fillRect(158, HUD+8, 196*bs.hp/bs.max, 5); }
   if(bs && bs.kind==='ganox'){ctx.fillStyle='#fff';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText(bs.phase===1?'GANOX — Sorcier noir':'GANOX — Seigneur des ténèbres',256,HUD+28);ctx.textAlign='left';}
-  if (triforce && loc === 'castle') drawTriforce(triforce);
-  R.enemies.forEach(drawEnemy);
-  drawElder();
+  if (lightCore && loc === 'castle') drawLightCore(lightCore);
+  R.enemies.forEach(drawEnemy); drawImpacts();
+  drawElder(); drawVillage(); drawTrial();
   drawPlayer();
   ctx.restore();
-  drawLight();
-  drawHUD();
+  drawLight(); drawAtmosphere();
+  drawHUD(); drawObjective();
   if(bs && bs.transform>0 && state==='play'){
     const q=1-bs.transform/150;ctx.fillStyle=`rgba(210,80,255,${.25*Math.sin(q*Math.PI)})`;ctx.fillRect(0,HUD,cv.width,cv.height-HUD);
     ctx.save();ctx.textAlign='center';ctx.font='bold 19px monospace';ctx.shadowColor='#ff477e';ctx.shadowBlur=12;ctx.fillStyle='#fff';ctx.fillText('GANOX — ÉVEIL DES TÉNÈBRES',256,HUD+65);ctx.restore();
@@ -1015,7 +1038,7 @@ function draw(){
     ctx.fillStyle = 'rgba(0,0,0,0.88)'; ctx.fillRect(16, 296, 480, 92);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(16, 296, 480, 92);
     ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
-    talk.l[talk.i].forEach((s, i) => ctx.fillText(s, 30, 324 + i*22));
+    talk.l[talk.i].forEach((s, i) => ctx.fillText(s, 30, 324 + i*22, 452));
     ctx.fillStyle = '#ffd700'; ctx.fillText('Entrée ▸', 420, 378);
   } else if (state !== 'play'){
     ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, HUD, cv.width, cv.height - HUD);
@@ -1023,11 +1046,11 @@ function draw(){
     ctx.font = 'bold 32px monospace'; ctx.textAlign = 'center';
     ctx.fillText(state === 'win' ? 'MATTERLIGHT RETROUVÉE !' : 'GAME OVER', cv.width/2, 190);
     ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
-    if (state === 'win') ctx.fillText('Eldoria retrouve la lumière. Merci, héros !', cv.width/2, 225);
+    if (state === 'win'){ctx.fillText('Le premier matin se lève sur Eldoria.', cv.width/2, 215);ctx.fillText('Les souvenirs revivent. Le temps reprend son cours.', cv.width/2, 237);}
     ctx.font = '16px monospace';
-    ctx.fillText('Rubis : ' + rupees + '  —  Entrée pour rejouer', cv.width/2, 260);
+    ctx.fillText('Éclats : ' + rupees + (state==='over'?'  —  Entrée : reprendre':'  —  Entrée : rejouer'), cv.width/2, 260);
     ctx.textAlign = 'left';
-  } else if (crystals.size === 3 && !loc && !(rx === 1 && ry === 0)){
+  } else if (false){
     ctx.fillStyle = '#ffd700'; ctx.font = '14px monospace';
     ctx.fillText('La Matterlight t’attend au château, au nord !', 60, HUD + 20);
   }
@@ -1094,15 +1117,15 @@ cv.addEventListener('pointerdown', () => { if (state !== 'play') tapEnter(); });
 let expanded = false, started = false;
 const fsButton = document.getElementById('fs');
 function fit(){
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = Math.max(100,innerHeight-document.querySelector(".hint").offsetHeight);
   const scale = Math.min(w/512,h/400);
-  cv.style.width = (expanded ? w : 512*scale) + 'px';
-  cv.style.height = (expanded ? h : 400*scale) + 'px';
+  cv.style.width = (512*scale) + 'px';
+  cv.style.height = (400*scale) + 'px';
   document.body.classList.toggle('expanded',expanded);
   fsButton.setAttribute('aria-pressed',String(expanded));
   fsButton.title = expanded ? 'Quitter le plein écran' : 'Plein écran';
 }
-addEventListener('resize',fit); fit();
+addEventListener('resize',fit); fit(); addEventListener('blur',()=>{keys={};jp={};charge=0;pendingAttack=0;releaseStick();if(started&&!paused&&state==='play')menu();});
 let nativeFullscreen = false;
 document.addEventListener('fullscreenchange',()=>{
   if(document.fullscreenElement){ nativeFullscreen=true; expanded=true; }
@@ -1120,11 +1143,11 @@ let last = performance.now(), acc = 0;
 document.getElementById('start-game').addEventListener('click',()=>{
   keys={}; jp={}; releaseStick();
   document.getElementById('start-screen').hidden=true;
-  started=true; last=performance.now(); acc=0;
+  started=true; document.getElementById("extras").hidden=false; last=performance.now(); acc=0; initAudio();
   document.activeElement.blur();
 });
 function loop(now){
-  if(started){
+  if(started && !paused){
     acc += Math.min(now-last,100);
     while(acc >= 1000/60){ update(); jp={}; acc -= 1000/60; }
     draw();
@@ -1133,6 +1156,54 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+// Extension : une aventure simple, sans dépendance externe.
+let effects=[], pendingAttack=0, checkpoint=null;
+let paused=false,potions=1,shadow=false,difficulty='normal',sound=true,trials={},trial=null,sideQuest=0,charge=0,clock=0,ac=null,lastNote=0;
+const panel=document.getElementById('panel'), pb=document.getElementById('panelBody');
+function resetExtras(){effects=[];pendingAttack=0;checkpoint=null;potions=1;shadow=false;trials={};trial=null;sideQuest=0;charge=0;clock=0;setupVillage();}
+function setupVillage(){for(let y=6;y<=12;y++)for(let x=9;x<=18;x++)rooms[1][1].g[y][x]=0; for(const [x,y] of [[9,6],[10,6],[17,6],[18,6]])rooms[1][1].g[y][x]=10;}
+window.extraReady=true;setupVillage();
+function tone(f,d=.1){if(!sound||!ac)return;try{const o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.035,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d);}catch(e){}}
+function initAudio(){try{ac ||= new (window.AudioContext||window.webkitAudioContext)();ac.resume();}catch(e){}}
+function saveGame(auto=false){checkpoint={crystals:[...crystals],questRevealed,rupees,potions,sideQuest,difficulty,won:state==='win'};try{localStorage.setItem('matter-light-v2',JSON.stringify(checkpoint));document.getElementById('continueBtn').hidden=false;return true;}catch(e){if(!auto)alert('Sauvegarde indisponible dans ce navigateur.');return false;}}
+function restoreProgress(a){reset();crystals=new Set((a.crystals||[]).filter(id=>DEFS.some(d=>d.id===id)));questRevealed=!!a.questRevealed||crystals.size>0;rupees=a.rupees||0;potions=a.potions??1;sideQuest=a.sideQuest||0;difficulty=a.difficulty||'normal';for(const id of crystals){trials[id]=true;const t=donjons[id];t.enemies=[];t.items=[];t.shots=[];t.bolts=[];defById(id).seen=true;t.g[H-1][7]=t.g[H-1][8]=4;}if(crystals.has('water'))player.sh=10;if(a.won){donjons.castle.enemies=[];state='win';}checkpoint=a;keys={};jp={};}
+function retryCheckpoint(){const a=checkpoint;if(a)restoreProgress(a);else reset();}
+function loadGame(){try{const a=JSON.parse(localStorage.getItem('matter-light-v2'));if(!a)return;restoreProgress(a);document.getElementById('start-game').click();}catch(e){alert('Sauvegarde illisible.');}}
+try{document.getElementById('continueBtn').hidden=!localStorage.getItem('matter-light-v2');}catch(e){} document.getElementById('continueBtn').onclick=loadGame;
+function closePanel(){paused=false;panel.hidden=true;keys={};jp={};releaseStick();acc=0;}
+function openPanel(html){if(!started)return;charge=0;pendingAttack=0;paused=true;keys={};jp={};releaseStick();pb.innerHTML=html+'<p><button id="resume">Reprendre</button></p>';panel.hidden=false;document.getElementById('resume').onclick=closePanel;}
+function menu(){openPanel('<h2>Pause</h2><p><button id="save">Sauvegarder</button> <button id="restart">Recommencer</button></p><p>Difficulté <select id="diff"><option value="easy">Facile</option><option value="normal">Normal</option><option value="hard">Difficile</option></select></p><button id="audio">Son : '+(sound?'oui':'non')+'</button>');document.getElementById('diff').value=difficulty;document.getElementById('diff').onchange=e=>difficulty=e.target.value;document.getElementById('save').onclick=()=>{if(saveGame())document.getElementById('save').textContent='Sauvegardé !';};document.getElementById('restart').onclick=()=>{if(confirm('Recommencer ?')){reset();closePanel();}};document.getElementById('audio').onclick=()=>{sound=!sound;menu();};}
+document.getElementById('pauseBtn').onclick=menu;
+document.getElementById('bagBtn').onclick=()=>openPanel('<h2>Inventaire</h2><p>⚔ Épée '+(crystals.has('fire')?'de feu':'simple')+'</p><p>🛡 '+(crystals.has('water')?'Bouclier d’eau':'Pas de bouclier')+'</p><p>Potions : '+potions+' — Éclats : '+rupees+'</p><p>Cristaux : '+crystals.size+'/3</p><p>R : roulade · P : potion · Maintenir espace : charge</p>');
+document.getElementById('mapBtn').onclick=()=>{openPanel('<h2>Royaume d’Eldoria</h2><canvas id="bigmap" width="504" height="360"></canvas>');const c=document.getElementById('bigmap').getContext('2d'),colors=['#68b85c','#205b35','#8b8b85','#368cda','#f4d45c','#e85b22','#626478','#64caff','#ff9440','#333344','#a5a5b0','#ffdc62','#777785'];rooms.forEach((line,zy)=>line.forEach((z,zx)=>z.g.forEach((row,y)=>row.forEach((v,x)=>{c.fillStyle=colors[v]||'#555';c.fillRect((zx*OW+x)*6,(zy*OH+y)*6,6,6);})))) ; if(questRevealed)for(const d of crystals.size===3?(state==='win'?[]:[CASTLE]):DEFS.filter(d=>!crystals.has(d.id)).slice(0,1)){c.fillStyle=d.id==='castle'?'#111':d.col;c.strokeStyle='#fff';c.beginPath();c.arc((d.rx*OW+d.dx+.5)*6,(d.ry*OH+d.dy+.5)*6,7,0,7);c.fill();c.stroke();}const d=loc?defById(loc):null;c.fillStyle='#fff';c.fillRect((rx*OW+(d?d.dx:player.x/T))*6-2,(ry*OH+(d?d.dy:player.y/T))*6-2,5,5);};
+function toggleShadow(){if(!questRevealed||loc||trial)return;shadow=!shadow;tone(shadow?150:520,.3);}
+document.getElementById('shadowBtn').onclick=toggleShadow;
+addEventListener('keydown',e=>{if(!started)return;if(e.key==='Escape'){paused?closePanel():menu();}if(e.key.toLowerCase()==='i'&&!paused)document.getElementById('bagBtn').click();if(e.key.toLowerCase()==='m'&&!paused)document.getElementById('mapBtn').click();if(e.key.toLowerCase()==='l'&&!paused)toggleShadow();});
+function near(x,y){return Math.hypot(player.x-x*T,player.y-y*T)<55;}
+function drawVillage(){if(loc||rx!==1||ry!==1)return;for(const [x,y,label,col] of [[10,8,'Marchand','#d99c44'],[17,8,'Habitante','#df81b8']]){ctx.fillStyle=col;ctx.fillRect(x*T+5,y*T+HUD+7,19,21);ctx.fillStyle='#f1c99b';ctx.fillRect(x*T+8,y*T+HUD,13,12);ctx.fillStyle='#49343c';ctx.fillRect(x*T+7,y*T+HUD-3,15,5);ctx.fillStyle='#252331';ctx.fillRect(x*T+10,y*T+HUD+4,2,2);ctx.fillRect(x*T+17,y*T+HUD+4,2,2);ctx.fillStyle='#a65e54';ctx.fillRect(x*T+13,y*T+HUD+9,4,1);ctx.fillStyle='#fff';ctx.font='11px monospace';ctx.fillText(label,x*T-12,y*T+HUD-8);}if(shadow&&sideQuest===1){ctx.fillStyle='#ffe079';ctx.fillRect(16*T+10,11*T+HUD+10,12,12);}}
+const dungeonNames=['Vestibule','Galerie des gardiens','Chambre des runes','Passage élémentaire','Salle du souvenir','Antre du gardien'];
+const runes=[[3,3],[12,3],[7,6]];
+function dungeonRoom(d,n){
+ const g=Array.from({length:H},(_,y)=>Array.from({length:W},(_,x)=>x===0||y===0||x===W-1||y===H-1?6:0));
+ const patterns=[[[4,3],[11,3],[4,7],[11,7]],[[5,4],[10,4],[5,7],[10,7]],[[5,5],[10,5]],[[3,5],[4,5],[5,5],[6,5],[9,5],[10,5],[11,5],[12,5]],[[3,3],[12,3],[3,7],[12,7]]];
+ for(const [x,y] of patterns[n])g[y][x]=d.obs;
+ const enemies=(n===1||n===3?Array.from({length:n===1?2:3},(_,i)=>({x:[96,384,224][i],y:[96,96,64][i],s:24,dir:i,t:0,hp:n===3?3:2,hurt:0,col:d.mc,kind:d.id==='fire'?'snake':'slime'})):[]);
+ return {g,enemies,items:[],shots:[],bolts:[]};
+}
+function beginTrial(d){trial={id:d.id,step:0,boss:donjons[d.id],done:[],rooms:Array.from({length:5},(_,i)=>dungeonRoom(d,i))};loc=d.id;donjons[d.id]=trial.rooms[0];player.x=7.5*T;player.y=8*T;player.dir=0;say([[d.intro[0],'Six salles te séparent du cristal.'],['Suis les portes lumineuses.','Chaque salle possède sa propre épreuve.']]);}
+function dungeonReady(){return trial.step===2?trial.done.length===3:room().enemies.length===0;}
+function dungeonMove(n){const p=player;effects=[];p.atk=0;pendingAttack=0;if(n===5){donjons[trial.id]=trial.boss;room().g[H-1][7]=room().g[H-1][8]=9;trials[trial.id]=true;trial=null;p.x=7.5*T;p.y=8*T;say([['Le gardien protège le dernier souvenir.','La lumière attend derrière lui.']]);return;}const old=trial.step;trial.step=n;donjons[trial.id]=trial.rooms[n];p.x=7.5*T;p.y=(n>old?8:2)*T;p.dir=n>old?0:1;if(n===4&&!trial.reward){trial.reward=true;p.hp=Math.min(p.maxHp,p.hp+2);say([['Un fragment de lumière apaise tes blessures.','Le dernier gardien est tout proche.']]);}tone(480,.12);}
+function drawTrial(){if(!trial)return;ctx.save();ctx.textAlign='center';const ready=dungeonReady();for(const [y,open] of [[0,ready],[H-1,trial.step>0]]){if(y===H-1&&!open)continue;ctx.fillStyle=open?'#e7cb78':'#613b42';ctx.fillRect(7*T,HUD+y*T,2*T,T);ctx.fillStyle='#182331';ctx.fillRect(7*T+5,HUD+y*T+5,2*T-10,T-10);ctx.fillStyle=open?'#ffe9a1':'#ff9b9b';ctx.font='bold 15px monospace';ctx.fillText(y===0?(open?'↑':'×'):'↓',8*T,HUD+y*T+21);}
+ if(trial.step===2)runes.forEach(([x,y],i)=>{const cx=x*T+16,cy=y*T+HUD+16;ctx.fillStyle=trial.done.includes(i)?'#65ffab':'#ffd76a';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=12;ctx.beginPath();ctx.arc(cx,cy,13,0,7);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#182331';ctx.font='bold 16px monospace';ctx.fillText(trial.done.includes(i)?'✓':String(i+1),cx,cy+5);});
+ ctx.fillStyle='#101522';ctx.fillRect(42,HUD+34,428,32);ctx.fillStyle='#fff';ctx.font='bold 12px monospace';ctx.fillText((trial.step+1)+'/6 · '+dungeonNames[trial.step],256,HUD+47);ctx.font='11px monospace';ctx.fillText(ready?'Porte nord ouverte : avance vers elle':trial.step===2?'Runes : '+trial.done.length+'/3 — marche dessus':'Gardiens restants : '+room().enemies.length,256,HUD+60);ctx.restore();}
+function updateDungeon(){const p=player;if(trial.step===2)runes.forEach(([x,y],i)=>{if(!trial.done.includes(i)&&Math.hypot(p.x+p.s/2-x*T-16,p.y+p.s/2-y*T-16)<25){trial.done.push(i);tone(550+i*100,.15);}});const center=p.x+p.s/2;if(center>7*T&&center<9*T){if(p.y<=T+5&&dungeonReady()){dungeonMove(trial.step+1);return true;}if(p.y+p.s>= (H-1)*T-5&&trial.step>0){dungeonMove(trial.step-1);return true;}}return false;}
+function extraUpdate(){clock++;const p=player;if(clock%48===0){const notes=loc==='fire'?[110,165,196,147]:loc==='water'?[262,330,392,330]:loc==='castle'?[98,116,147,110]:[196,247,294,330];tone(notes[Math.floor(clock/48)%4],.35);}if(jp.r&&!p.rollCd){p.roll=12;p.rollCd=65;p.inv=Math.max(p.inv,15);tone(300);}if(p.rollCd>0)p.rollCd--;if(jp.p&&potions&&p.hp<p.maxHp){potions--;p.hp=p.maxHp;tone(660,.2);}effects=effects.filter(e=>--e.life>0);if(keys[' ']){if(charge<35){charge++;if(charge===35)tone(760,.16);}}else if(charge>0||jp[' ']){pendingAttack=charge>=35?2:1;charge=0;}if(!p.atk){p.charged=false;if(pendingAttack){p.charged=pendingAttack===2;p.atk=p.charged?12:8;pendingAttack=0;tone(p.charged?440:220,.12);}}
+if(trial&&updateDungeon())return true;
+if(!loc&&rx===1&&ry===1&&jp.Enter){if(near(10,8)){if(rupees>=3){rupees-=3;potions++;say([['Marchand : Une potion pour 3 éclats !','Appuie sur P pour te soigner.']]);}else say([['Marchand : Une potion coûte 3 éclats.','Les monstres laissent parfois des éclats.']]);return true;}if(near(17,8)){if(sideQuest===0){sideQuest=1;say([['Mon pendentif a disparu dans les ténèbres.','Active le soleil en haut, cherche près du village.']]);}else if(sideQuest===2){sideQuest=3;rupees+=8;potions++;saveGame(true);say([['Merci ! Voici 8 éclats et une potion.','Tu as retrouvé mon pendentif !']]);}else say([[sideQuest===3?'Merci encore, héros !':'Cherche le pendentif dans le monde sombre.','']]);return true;}}if(shadow&&!loc&&rx===1&&ry===1&&sideQuest===1&&near(16,11)){sideQuest=2;tone(780,.3);}return false;}
+function drawAtmosphere(){if(!loc){const a=.13*(1+Math.sin(clock/1800));ctx.fillStyle=shadow?'rgba(75,12,105,.38)':`rgba(15,25,90,${a})`;ctx.fillRect(0,HUD,cv.width,cv.height-HUD);}if(state==='win'){ctx.fillStyle='rgba(255,215,100,.12)';ctx.fillRect(0,HUD,cv.width,cv.height-HUD);}}
+function impact(e,damage){effects.push({x:e.x+e.s/2,y:e.y+HUD,damage,life:36});}
+function drawImpacts(){ctx.save();ctx.textAlign='center';ctx.font='bold 14px monospace';for(const e of effects){ctx.globalAlpha=e.life/36;ctx.fillStyle='#ffe6a1';ctx.fillText(String(e.damage),e.x,e.y-(36-e.life)*.65);for(let i=0;i<6;i++){const a=i*Math.PI/3,rad=(36-e.life)*.65;ctx.fillRect(e.x+Math.cos(a)*rad,e.y+12+Math.sin(a)*rad,3,3);}}ctx.restore();}
+function drawObjective(){if(state!=='play')return;const next=DEFS.find(d=>!crystals.has(d.id));const text=loc?(trial?'':loc==='castle'?'La mémoire du royaume':crystals.has(loc)?'Donjon libéré':room().enemies.length?'6/6 · Antre du gardien':'Récupérer le cristal'):!questRevealed?'Objectif : parler au Sage':next?'Objectif : '+({forest:'Forêt',water:'Eau',fire:'Feu'}[next.id]):'Objectif : château de Ganox';ctx.save();ctx.font='11px monospace';ctx.fillStyle='#101827e8';ctx.fillRect(4,HUD+2,Math.max(112,ctx.measureText(text).width+14),16);ctx.fillStyle='#f8e4ae';ctx.fillText(text,10,HUD+14);ctx.fillStyle='#101827';ctx.fillRect(4,HUD-14,115,13);ctx.fillStyle='#a5dfff';ctx.fillText('Potions '+potions+' · '+(player.rollCd?'R '+Math.ceil(player.rollCd/60)+'s':'R prêt'),8,HUD-4);ctx.restore();}
 </script>
 </body>
 </html>
